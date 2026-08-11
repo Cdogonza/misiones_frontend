@@ -174,7 +174,7 @@ export class PdfService {
         c.serie || '-',
         c.total || '-',
         c.estado || '-',
-        c.ubicacion || '-'
+        c.lugar || '-'
       ]);
 
       autoTable(doc, {
@@ -382,19 +382,46 @@ export class PdfService {
     doc.text(mantenimiento.nro_serie || '-', 60, startY + 29);
     doc.text(tecnico, 125, startY + 29);
 
+    // Trabajo a Realizar / Detalles del Diagnóstico
+    const repairTitleY = startY + 38;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.text('DIAGNÓSTICO TÉCNICO / REPARACIÓN PROPUESTA', 15, repairTitleY);
+    doc.line(15, repairTitleY + 2, 195, repairTitleY + 2);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10);
+    
+    let repairText = '';
+    if (mantenimiento.desc_inicial) {
+      repairText += `Falla Reportada: ${mantenimiento.desc_inicial}\n`;
+    }
+    if (mantenimiento.desc_final) {
+      repairText += `Trabajo a Realizar: ${mantenimiento.desc_final}`;
+    }
+    if (!repairText) {
+      repairText = 'Sin descripción detallada del trabajo.';
+    }
+
+    const splitDesc = doc.splitTextToSize(repairText, 180);
+    doc.text(splitDesc, 15, repairTitleY + 8);
+
+    const descHeight = splitDesc.length * 5;
+    const tableStartY = repairTitleY + 12 + descHeight;
+
     // Tabla de Repuestos
     const tableData = items.map(item => [
       item.nombre,
       item.descripcion || '-',
       item.cantidad || 1,
-      `$${item.costo_unitario?.toLocaleString()}`,
-      `$${((item.cantidad || 1) * (item.costo_unitario || 0)).toLocaleString()}`
+      `U$S ${item.costo_unitario?.toLocaleString()}`,
+      `U$S ${((item.cantidad || 1) * (item.costo_unitario || 0)).toLocaleString()}`
     ]);
 
     const total = items.reduce((acc, item) => acc + ((item.cantidad || 1) * (item.costo_unitario || 0)), 0);
 
     autoTable(doc, {
-      startY: startY + 40,
+      startY: tableStartY,
       head: [['Repuesto', 'Descripción', 'Cant.', 'Precio Unit.', 'Subtotal']],
       body: tableData,
       theme: 'grid',
@@ -411,7 +438,7 @@ export class PdfService {
     
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(12);
-    doc.text(`TOTAL PRESUPUESTO: $${total.toLocaleString()}`, 195, finalY, { align: 'right' });
+    doc.text(`TOTAL PRESUPUESTO: U$S ${total.toLocaleString()}`, 195, finalY, { align: 'right' });
 
     // Firmas
     const pageHeight = doc.internal.pageSize.height;
@@ -423,4 +450,618 @@ export class PdfService {
     const fileName = `Presupuesto_Mantenimiento_${mantenimiento.id_mantenimiento}.pdf`;
     doc.save(fileName);
   }
+
+  generateInformeTecnicoPDF(mantenimientoInput: any | any[], repuestos: any[], tecnico: string): void {
+    const doc = new jsPDF();
+    const dateStr = new Date().toLocaleDateString();
+    
+    // Normalizar a un array para simplificar la lógica
+    const records = Array.isArray(mantenimientoInput) ? mantenimientoInput : [mantenimientoInput];
+    const firstRecord = records[0];
+    
+    // Header Institucional
+    const startY = this.addInstitutionalHeader(doc, 'INFORME TÉCNICO DE MANTENIMIENTO');
+    
+    doc.setFontSize(10);
+    doc.setTextColor(100);
+    doc.text(`Fecha Emisión: ${dateStr}`, 190, 10, { align: 'right' });
+    if (records.length === 1) {
+      doc.text(`ID Mantenimiento: #${firstRecord.id_mantenimiento}`, 190, 15, { align: 'right' });
+    } else {
+      doc.text(`Cantidad de equipos: ${records.length}`, 190, 15, { align: 'right' });
+    }
+    if (firstRecord.id_boleta) {
+      doc.text(`Nro. Boleta: ${firstRecord.id_boleta}`, 190, 20, { align: 'right' });
+    }
+
+    // Sección 1: Información del o los Equipos y Registro de Ingreso
+    doc.setFontSize(11);
+    doc.setTextColor(0);
+    doc.setFont('helvetica', 'bold');
+    doc.text('1. INFORMACIÓN DE EQUIPOS Y REGISTRO DE INGRESO', 15, startY + 5);
+    doc.line(15, startY + 7, 195, startY + 7);
+
+    let currentY = startY + 12;
+
+    if (records.length === 1) {
+      // Formato para un solo equipo
+      doc.setFont('helvetica', 'bold');
+      doc.text('Equipo:', 15, currentY + 3);
+      doc.text('Marca / Modelo:', 15, currentY + 10);
+      doc.text('Nro. Serie:', 15, currentY + 17);
+      doc.text('Procedencia:', 15, currentY + 24);
+
+      doc.text('Fecha Ingreso:', 110, currentY + 3);
+      doc.text('Entregado por:', 110, currentY + 10);
+      doc.text('Recibido por:', 110, currentY + 17);
+      doc.text('Tel. Contacto:', 110, currentY + 29);
+
+      doc.setFont('helvetica', 'normal');
+      doc.text(String(firstRecord.equipo || 'N/A'), 50, currentY + 3);
+      doc.text(String(firstRecord.marca || '-'), 50, currentY + 10);
+      doc.text(String(firstRecord.nro_serie || '-'), 50, currentY + 17);
+      doc.text(String(firstRecord.procedencia || '-'), 50, currentY + 24);
+
+      doc.text(this.formatDate(firstRecord.fecha_entrada), 145, currentY + 3);
+      doc.text(String(firstRecord.entrega || '-'), 145, currentY + 10);
+      doc.text(String(firstRecord.recibe || '-'), 145, currentY + 17);
+      doc.text(String(firstRecord.tel_contacto || '-'), 145, currentY + 29);
+
+      currentY += 32;
+    } else {
+      // Formato para múltiples equipos: Misma estructura de grid pero con datos comunes de ingreso
+      doc.setFont('helvetica', 'bold');
+      doc.text('Procedencia:', 15, currentY + 3);
+      doc.text('Tel. Contacto:', 15, currentY + 10);
+
+      doc.text('Fecha Ingreso:', 110, currentY + 6);
+      doc.text('Entregado por:', 110, currentY + 12);
+      doc.text('Recibido por:', 110, currentY + 19);
+
+      doc.setFont('helvetica', 'normal');
+      doc.text(String(firstRecord.procedencia || '-'), 50, currentY + 3);
+      doc.text(String(firstRecord.tel_contacto || '-'), 50, currentY + 10);
+
+      doc.text(this.formatDate(firstRecord.fecha_entrada), 145, currentY + 6);
+      doc.text(String(firstRecord.entrega || '-'), 145, currentY + 12);
+      doc.text(String(firstRecord.recibe || '-'), 145, currentY + 19);
+
+      const tableEquipos = records.map(item => [
+        `#${item.id_mantenimiento}`,
+        item.equipo || 'N/A',
+        item.marca || '-',
+        item.nro_serie || '-',
+        item.desc_inicial || 'Sin descripción'
+      ]);
+
+      autoTable(doc, {
+        startY: currentY + 25,
+        head: [['ID', 'Equipo', 'Marca', 'Nro. Serie', 'Falla Inicial']],
+        body: tableEquipos,
+        theme: 'grid',
+        headStyles: { fillColor: [50, 70, 100], textColor: [255, 255, 255] },
+        styles: { fontSize: 8.5, cellPadding: 2 }
+      });
+
+      currentY = (doc as any).lastAutoTable.finalY + 8;
+    }
+
+    // Falla Reportada (si es un solo equipo)
+    if (records.length === 1) {
+      doc.setFont('helvetica', 'bold');
+      doc.text('Falla Reportada al Ingreso:', 15, currentY);
+      doc.setFont('helvetica', 'normal');
+      const descInicial = firstRecord.desc_inicial || 'Sin descripción al ingreso.';
+      const splitDescInicial = doc.splitTextToSize(descInicial, 180);
+      doc.text(splitDescInicial, 15, currentY + 6);
+      currentY += 6 + (splitDescInicial.length * 5) + 8;
+    }
+
+    // Presupuesto / Repuestos (en caso de tener uno o varios)
+    if (repuestos && repuestos.length > 0) {
+      doc.setFont('helvetica', 'bold');
+      doc.text('2. DETALLE DE PRESUPUESTO Y REPUESTOS UTILIZADOS', 15, currentY);
+      doc.line(15, currentY + 2, 195, currentY + 2);
+
+      const tableData = repuestos.map(item => [
+        item.nombre,
+        item.descripcion || '-',
+        item.cantidad || 1,
+        `U$S ${item.costo_unitario?.toLocaleString()}`,
+        `U$S ${((item.cantidad || 1) * (item.costo_unitario || 0)).toLocaleString()}`
+      ]);
+
+      const total = repuestos.reduce((acc, item) => acc + ((item.cantidad || 1) * (item.costo_unitario || 0)), 0);
+
+      autoTable(doc, {
+        startY: currentY + 5,
+        head: [['Repuesto', 'Descripción', 'Cant.', 'Precio Unit.', 'Subtotal']],
+        body: tableData,
+        theme: 'grid',
+        headStyles: { fillColor: [26, 58, 143], textColor: [255, 255, 255] },
+        styles: { fontSize: 9, cellPadding: 3 },
+        columnStyles: {
+          2: { halign: 'center' },
+          3: { halign: 'right' },
+          4: { halign: 'right' }
+        }
+      });
+
+      currentY = (doc as any).lastAutoTable.finalY + 8;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.text(`Total Presupuestado: U$S ${total.toLocaleString()}`, 195, currentY, { align: 'right' });
+      currentY += 12;
+    } else {
+      const presupuestosList = records
+        .map(r => r.presupuesto)
+        .filter(p => p && p !== 'S/D');
+        
+      if (presupuestosList.length > 0) {
+        doc.setFont('helvetica', 'bold');
+        doc.text('2. INFORMACIÓN DE PRESUPUESTO', 15, currentY);
+        doc.line(15, currentY + 2, 195, currentY + 2);
+
+        doc.setFont('helvetica', 'normal');
+        doc.text(`Presupuesto estimado: ${presupuestosList.join(', ')}`, 15, currentY + 10);
+        currentY += 20;
+      }
+    }
+
+    // Informe Técnico / Trabajo Realizado
+    if (currentY > 230) {
+      doc.addPage();
+      currentY = 20;
+    }
+
+    doc.setFontSize(11);
+    doc.setFont('helvetica', 'bold');
+    doc.text('3. INFORME TÉCNICO Y OBSERVACIONES FINALES', 15, currentY);
+    doc.line(15, currentY + 2, 195, currentY + 2);
+
+    doc.text('Técnico Responsable:', 15, currentY + 10);
+    doc.text('Estado Final del Trabajo:', 110, currentY + 10);
+
+    doc.setFont('helvetica', 'normal');
+    doc.text(tecnico || firstRecord.tecnico || 'Sin asignar', 60, currentY + 10);
+    
+    const estadosUnificados = Array.from(new Set(records.map(r => r.estado))).join(', ');
+    doc.text(estadosUnificados, 160, currentY + 10);
+
+    doc.setFont('helvetica', 'bold');
+    doc.text('Detalle de Intervención / Observaciones:', 15, currentY + 18);
+    doc.setFont('helvetica', 'normal');
+    const descFinal = firstRecord.desc_final || 'No se ingresaron observaciones finales.';
+    const splitDescFinal = doc.splitTextToSize(descFinal, 180);
+    doc.text(splitDescFinal, 15, currentY + 24);
+
+    currentY += 24 + (splitDescFinal.length * 5) + 15;
+
+    // Firmas
+    const pageHeight = doc.internal.pageSize.height;
+    const signaturesY = Math.max(currentY, pageHeight - 45);
+
+    if (signaturesY > pageHeight - 20) {
+      doc.addPage();
+      const finalSigsY = pageHeight - 45;
+      doc.setFontSize(10);
+      doc.line(75, finalSigsY, 135, finalSigsY);
+      doc.text('Firma Responsable Técnico', 105, finalSigsY + 5, { align: 'center' });
+      doc.text(tecnico || firstRecord.tecnico || 'Técnico', 105, finalSigsY + 10, { align: 'center' });
+    } else {
+      doc.setFontSize(10);
+      doc.line(75, signaturesY, 135, signaturesY);
+      doc.text('Firma Responsable Técnico', 105, signaturesY + 5, { align: 'center' });
+      doc.text(tecnico || firstRecord.tecnico || 'Técnico', 105, signaturesY + 10, { align: 'center' });
+    }
+
+    const fileSuffix = records.length === 1 ? firstRecord.id_mantenimiento : `Unificado_${firstRecord.id_boleta}`;
+    const fileName = `Informe_Tecnico_${fileSuffix}.pdf`;
+    doc.save(fileName);
+  }
+
+  generateLoanedByUnitPDF(groupedData: any[]): void {
+    const doc = new jsPDF();
+    const startY = this.addInstitutionalHeader(doc, 'REPORTE DE EQUIPOS PRESTADOS POR UNIDAD');
+    
+    doc.setFontSize(10);
+    doc.setTextColor(100);
+    doc.text(`Fecha de Emisión: ${new Date().toLocaleDateString()}`, 190, 10, { align: 'right' });
+    
+    let currentY = startY + 10;
+    
+    if (!groupedData || groupedData.length === 0) {
+      doc.setFontSize(12);
+      doc.setTextColor(150, 50, 50);
+      doc.setFont('helvetica', 'bold');
+      doc.text('No hay equipos prestados registrados actualmente.', 15, currentY);
+      doc.save('Reporte_Prestamos_Por_Unidad.pdf');
+      return;
+    }
+    
+    groupedData.forEach((group: any) => {
+      // Verificar espacio en página actual (si queda muy abajo, nueva página)
+      if (currentY > 220) {
+        doc.addPage();
+        currentY = 20;
+      }
+      
+      doc.setFontSize(12);
+      doc.setTextColor(26, 58, 143);
+      doc.setFont('helvetica', 'bold');
+      doc.text(`UNIDAD: ${group.unidadNombre}`, 15, currentY);
+      doc.line(15, currentY + 2, 195, currentY + 2);
+      
+      const tableData = group.items.map((item: any) => [
+        item.cantidad,
+        item.componente,
+        item.serie || '-',
+        this.formatDate(item.fecha_fin)
+      ]);
+      
+      autoTable(doc, {
+        startY: currentY + 5,
+        head: [['Cant.', 'Componente / Material', 'Nro. Serie', 'Fecha Límite Dev.']],
+        body: tableData,
+        theme: 'grid',
+        headStyles: { fillColor: [26, 58, 143], textColor: [255, 255, 255] },
+        styles: { fontSize: 9, cellPadding: 4 },
+        margin: { left: 15, right: 15 }
+      });
+      
+      currentY = (doc as any).lastAutoTable.finalY + 15;
+    });
+    
+    doc.save('Reporte_Prestamos_Por_Unidad.pdf');
+  }
+
+  generateLoanedByEquipmentPDF(aggregatedData: any[]): void {
+    const doc = new jsPDF();
+    const startY = this.addInstitutionalHeader(doc, 'REPORTE CONSOLIDADO DE EQUIPOS PRESTADOS');
+    
+    doc.setFontSize(10);
+    doc.setTextColor(100);
+    doc.text(`Fecha de Emisión: ${new Date().toLocaleDateString()}`, 190, 10, { align: 'right' });
+    
+    let currentY = startY + 10;
+    
+    if (!aggregatedData || aggregatedData.length === 0) {
+      doc.setFontSize(12);
+      doc.setTextColor(150, 50, 50);
+      doc.setFont('helvetica', 'bold');
+      doc.text('No hay equipos prestados registrados actualmente.', 15, currentY);
+      doc.save('Reporte_Consolidado_Prestamos.pdf');
+      return;
+    }
+    
+    const tableData = aggregatedData.map((item: any) => {
+      const distStr = item.distribucion
+        .map((d: any) => `• ${d.unidadNombre}: ${d.cantidad} ud(s). hasta ${this.formatDate(d.fecha_fin)}`)
+        .join('\n');
+      return [
+        item.componente,
+        item.cantidadTotal,
+        distStr
+      ];
+    });
+    
+    autoTable(doc, {
+      startY: currentY,
+      head: [['Equipo / Componente', 'Cant. Total Prestada', 'Distribución por Unidad (Detalle)']],
+      body: tableData,
+      theme: 'grid',
+      headStyles: { fillColor: [26, 58, 143], textColor: [255, 255, 255] },
+      styles: { fontSize: 9, cellPadding: 4, valign: 'middle' },
+      columnStyles: {
+        0: { cellWidth: 50 },
+        1: { cellWidth: 35, halign: 'center' },
+        2: { cellWidth: 95 }
+      },
+      margin: { left: 15, right: 15 }
+    });
+    
+    doc.save('Reporte_Consolidado_Prestamos.pdf');
+  }
+
+  generateRoomEquipmentsByUnitPDF(salaName: string, groupedData: any[]): void {
+    const doc = new jsPDF();
+    const title = `REPORTE DE EQUIPOS - ${salaName.toUpperCase()}`;
+    const startY = this.addInstitutionalHeader(doc, title);
+    
+    doc.setFontSize(10);
+    doc.setTextColor(100);
+    doc.text(`Fecha de Emisión: ${new Date().toLocaleDateString()}`, 190, 10, { align: 'right' });
+    
+    let currentY = startY + 10;
+    
+    if (!groupedData || groupedData.length === 0) {
+      doc.setFontSize(12);
+      doc.setTextColor(150, 50, 50);
+      doc.setFont('helvetica', 'bold');
+      doc.text('No hay equipos registrados en la sala actualmente.', 15, currentY);
+      doc.save(`Reporte_Equipos_${salaName.replace(/\s+/g, '_')}.pdf`);
+      return;
+    }
+    
+    groupedData.forEach((group: any) => {
+      // Verificar espacio en página actual
+      if (currentY > 210) {
+        doc.addPage();
+        currentY = 20;
+      }
+      
+      doc.setFontSize(12);
+      doc.setTextColor(26, 58, 143);
+      doc.setFont('helvetica', 'bold');
+      doc.text(`UNIDAD DE PROCEDENCIA: ${group.procedencia.toUpperCase()}`, 15, currentY);
+      doc.line(15, currentY + 2, 195, currentY + 2);
+      
+      const tableData = group.equipos.map((eq: any) => [
+        `#${eq.id_mantenimiento}`,
+        eq.equipo,
+        eq.marca || '-',
+        eq.nro_serie || '-',
+        eq.desc_inicial || '-',
+        eq.estado
+      ]);
+      
+      autoTable(doc, {
+        startY: currentY + 5,
+        head: [['ID', 'Equipo', 'Marca', 'Nro. Serie', 'Falla Inicial', 'Estado']],
+        body: tableData,
+        theme: 'grid',
+        headStyles: { fillColor: [26, 58, 143], textColor: [255, 255, 255] },
+        styles: { fontSize: 8.5, cellPadding: 3 },
+        columnStyles: {
+          0: { cellWidth: 15, halign: 'center' },
+          1: { cellWidth: 35 },
+          2: { cellWidth: 25 },
+          3: { cellWidth: 25 },
+          4: { cellWidth: 65 },
+          5: { cellWidth: 20, halign: 'center' }
+        },
+        margin: { left: 15, right: 15 }
+      });
+      
+      currentY = (doc as any).lastAutoTable.finalY + 15;
+    });
+    
+    doc.save(`Reporte_Equipos_${salaName.replace(/\s+/g, '_')}.pdf`);
+  }
+
+  generateApoyosReportPDF(apoyos: any[], isPending = false): void {
+    const doc = new jsPDF();
+    const dateStr = this.formatDate(new Date());
+    
+    // Header institucional
+    const title = isPending ? 'REPORTE DE APOYOS PENDIENTES' : 'REPORTE DE APOYOS REALIZADOS';
+    let currentY = this.addInstitutionalHeader(doc, title);
+    
+    doc.setFontSize(9);
+    doc.setTextColor(100);
+    doc.text(`Fecha de Emisión: ${dateStr}`, 190, 10, { align: 'right' });
+
+    // 1. Agrupar apoyos por Unidad Solicitante
+    const countsByUnit: { [key: string]: number } = {};
+    apoyos.forEach(a => {
+      const unit = a.unidad_solicitante || 'Sin Especificar';
+      countsByUnit[unit] = (countsByUnit[unit] || 0) + 1;
+    });
+
+    // Convertir a array para la tabla
+    const summaryData = Object.keys(countsByUnit).map(unit => [
+      unit,
+      countsByUnit[unit]
+    ]);
+
+    // Título de Sección Resumen
+    doc.setFontSize(12);
+    doc.setTextColor(26, 58, 143);
+    doc.setFont('helvetica', 'bold');
+    doc.text('RESUMEN DE APOYOS POR UNIDAD', 15, currentY + 5);
+    doc.line(15, currentY + 7, 195, currentY + 7);
+
+    // Tabla de Resumen
+    autoTable(doc, {
+      startY: currentY + 10,
+      head: [['Unidad Solicitante', 'Cantidad de Apoyos']],
+      body: summaryData,
+      theme: 'grid',
+      headStyles: { fillColor: [26, 58, 143], textColor: [255, 255, 255] },
+      styles: { fontSize: 9, cellPadding: 4 },
+      columnStyles: {
+        0: { cellWidth: 120 },
+        1: { cellWidth: 60, halign: 'center' }
+      }
+    });
+
+    currentY = (doc as any).lastAutoTable.finalY + 15;
+
+    // Título de Sección Detalles
+    doc.setFontSize(12);
+    doc.setTextColor(26, 58, 143);
+    doc.setFont('helvetica', 'bold');
+    const detailsTitle = isPending ? 'DETALLE DE SOLICITUDES PENDIENTES' : 'DETALLE DE SOLICITUDES COMPLETADAS';
+    doc.text(detailsTitle, 15, currentY);
+    doc.line(15, currentY + 2, 195, currentY + 2);
+
+    // Detalle de los apoyos
+    const detailData = apoyos.map(a => {
+      const row = [
+        `#${a.id_apoyo}`,
+        a.unidad_solicitante,
+        this.formatDate(a.fecha_solicitud),
+        a.fecha_coordinacion && a.fecha_coordinacion !== '1000-01-01' ? this.formatDate(a.fecha_coordinacion) : 'N/A',
+        a.motivo
+      ];
+      if (!isPending) {
+        row.push(a.detalles);
+      }
+      return row;
+    });
+
+    const headers = isPending 
+      ? ['ID', 'Unidad Solicitante', 'F. Solicitud', 'F. Coordinación', 'Motivo']
+      : ['ID', 'Unidad Solicitante', 'F. Solicitud', 'F. Coordinación', 'Motivo', 'Detalles'];
+
+    const colStyles: any = isPending ? {
+      0: { cellWidth: 15, halign: 'center' },
+      1: { cellWidth: 40 },
+      2: { cellWidth: 30, halign: 'center' },
+      3: { cellWidth: 30, halign: 'center' },
+      4: { cellWidth: 65 }
+    } : {
+      0: { cellWidth: 12, halign: 'center' },
+      1: { cellWidth: 30 },
+      2: { cellWidth: 22, halign: 'center' },
+      3: { cellWidth: 22, halign: 'center' },
+      4: { cellWidth: 47 },
+      5: { cellWidth: 47 }
+    };
+
+    autoTable(doc, {
+      startY: currentY + 6,
+      head: [headers],
+      body: detailData,
+      theme: 'grid',
+      headStyles: { fillColor: [26, 58, 143], textColor: [255, 255, 255] },
+      styles: { fontSize: 8.5, cellPadding: 3 },
+      columnStyles: colStyles
+    });
+
+    const fileName = isPending ? 'Reporte_Apoyos_Pendientes.pdf' : 'Reporte_Apoyos_Realizados.pdf';
+    doc.save(fileName);
+  }
+
+  generateBoletaPresupuestoPDF(equipos: any[], tecnico: string): void {
+    const doc = new jsPDF();
+    const dateStr = new Date().toLocaleDateString();
+    
+    // Header Institucional
+    let currentY = this.addInstitutionalHeader(doc, 'PRESUPUESTO DE REPARACIÓN');
+    
+    doc.setFontSize(10);
+    doc.setTextColor(100);
+    doc.text(`Fecha: ${dateStr}`, 190, 10, { align: 'right' });
+    
+    const boletaId = equipos[0]?.mantenimiento?.id_boleta || 'Sin Boleta';
+    doc.text(`Boleta Nro: ${boletaId}`, 190, 15, { align: 'right' });
+    doc.text(`Técnico: ${tecnico}`, 190, 20, { align: 'right' });
+
+    let grandTotal = 0;
+
+    // Iterar sobre cada equipo y renderizar su sección
+    equipos.forEach((eq, index) => {
+      const mant = eq.mantenimiento;
+      const items = eq.budgetItems || [];
+
+      // Si no es el primer equipo y el espacio en la página actual es muy corto, hacemos un page break o separamos con una línea
+      if (currentY + 65 > 280) {
+        doc.addPage();
+        currentY = 20;
+      } else if (index > 0) {
+        // Dibujar una línea divisoria gruesa entre equipos
+        doc.setDrawColor(200);
+        doc.setLineWidth(1);
+        doc.line(15, currentY + 5, 195, currentY + 5);
+        currentY += 12;
+      }
+
+      // Título del Equipo
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.setTextColor(26, 58, 143); // color azul
+      doc.text(`EQUIPO #${mant.id_mantenimiento}: ${mant.equipo || 'N/A'}`, 15, currentY + 5);
+      
+      doc.setFontSize(10);
+      doc.setTextColor(0);
+      doc.text(`Marca/Modelo: ${mant.marca || '-'}`, 15, currentY + 12);
+      doc.text(`Nro. Serie: ${mant.nro_serie || '-'}`, 90, currentY + 12);
+      doc.text(`Estado: ${mant.estado || 'Pendiente'}`, 150, currentY + 12);
+
+      // Detalles / Observaciones
+      let repairText = '';
+      if (mant.desc_inicial) {
+        repairText += `Falla Reportada: ${mant.desc_inicial}\n`;
+      }
+      if (mant.desc_final) {
+        repairText += `Trabajo a Realizar: ${mant.desc_final}`;
+      }
+      if (!repairText) {
+        repairText = 'Sin observaciones adicionales.';
+      }
+
+      doc.setFont('helvetica', 'normal');
+      const splitDesc = doc.splitTextToSize(repairText, 180);
+      doc.text(splitDesc, 15, currentY + 18);
+
+      const descHeight = splitDesc.length * 5;
+      currentY = currentY + 22 + descHeight;
+
+      // Repuestos de este equipo
+      const tableData = items.map((item: any) => [
+        item.nombre,
+        item.descripcion || '-',
+        item.cantidad || 1,
+        `U$S ${item.costo_unitario?.toLocaleString()}`,
+        `U$S ${((item.cantidad || 1) * (item.costo_unitario || 0)).toLocaleString()}`
+      ]);
+
+      const eqTotal = items.reduce((acc: number, item: any) => acc + ((item.cantidad || 1) * (item.costo_unitario || 0)), 0);
+      grandTotal += eqTotal;
+
+      if (items.length > 0) {
+        autoTable(doc, {
+          startY: currentY,
+          head: [['Repuesto', 'Descripción', 'Cant.', 'Precio Unit.', 'Subtotal']],
+          body: tableData,
+          theme: 'grid',
+          headStyles: { fillColor: [50, 75, 140], textColor: [255, 255, 255] },
+          styles: { fontSize: 8.5, cellPadding: 3 },
+          columnStyles: {
+            2: { halign: 'center' },
+            3: { halign: 'right' },
+            4: { halign: 'right' }
+          }
+        });
+
+        currentY = (doc as any).lastAutoTable.finalY + 6;
+      } else {
+        doc.setFont('helvetica', 'italic');
+        doc.setFontSize(9);
+        doc.text('No se utilizaron repuestos para este equipo.', 15, currentY);
+        currentY += 8;
+      }
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.text(`Subtotal Equipo #${mant.id_mantenimiento}: U$S ${eqTotal.toLocaleString()}`, 195, currentY, { align: 'right' });
+      currentY += 8;
+    });
+
+    // Suma Total al final
+    if (currentY + 40 > 280) {
+      doc.addPage();
+      currentY = 20;
+    } else {
+      currentY += 10;
+    }
+
+    // Caja de total (Sin fondo)
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12);
+    doc.setTextColor(0);
+    doc.text(`COSTO TOTAL DEL PRESUPUESTO: U$S ${grandTotal.toLocaleString()}`, 15, currentY + 8);
+
+    // Firmas
+    const pageHeight = doc.internal.pageSize.height;
+    doc.setFontSize(10);
+    doc.line(75, pageHeight - 30, 135, pageHeight - 30);
+    doc.text('Firma Responsable Técnico', 105, pageHeight - 25, { align: 'center' });
+    doc.text(tecnico, 105, pageHeight - 20, { align: 'center' });
+
+    const fileName = `Presupuesto_Boleta_${boletaId}.pdf`;
+    doc.save(fileName);
+  }
 }
+

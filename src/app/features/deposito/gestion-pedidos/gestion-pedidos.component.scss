@@ -125,6 +125,43 @@ $primary-dark: #1a3a8f;
     }
 }
 
+.header-actions {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+}
+
+.btn-reporte-prestamos {
+    background: linear-gradient(135deg, rgba($accent, 0.15) 0%, rgba($accent, 0.05) 100%);
+    border: 1px solid rgba($accent, 0.4);
+    color: $accent;
+    padding: 11px 22px;
+    border-radius: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    box-shadow: 0 4px 15px rgba($accent, 0.05);
+
+    .icon {
+        font-size: 1.1rem;
+    }
+
+    &:hover {
+        background: $accent;
+        color: $primary-dark;
+        border-color: $accent;
+        transform: translateY(-2px);
+        box-shadow: 0 6px 20px rgba($accent, 0.3);
+    }
+
+    &:active {
+        transform: translateY(0);
+    }
+}
+
 .filter-tabs {
     display: flex;
     gap: 10px;
@@ -266,6 +303,7 @@ $primary-dark: #1a3a8f;
     &.status-returned { background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); }
     &.status-rejected { background: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3); }
     &.status-draft { background: rgba(156, 163, 175, 0.2); color: #d1d5db; border: 1px solid rgba(156, 163, 175, 0.3); }
+    &.status-replenishment { background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.3); }
 
     &.resume-btn {
         background: rgba($accent, 0.15) !important;
@@ -342,6 +380,21 @@ $primary-dark: #1a3a8f;
             background: #3b82f6;
             color: #fff;
         }
+
+        &.reposicion-btn:hover {
+            background: #d97706;
+            color: #fff;
+        }
+
+        &.revert-btn {
+            color: #22c55e;
+            border-color: rgba(34, 197, 94, 0.3);
+            
+            &:hover {
+                background: #22c55e;
+                color: #fff;
+            }
+        }
     }
 }
 
@@ -369,12 +422,17 @@ $primary-dark: #1a3a8f;
     border-radius: 24px;
     padding: 32px;
     box-shadow: 0 25px 50px rgba(0, 0, 0, 0.5);
+    display: flex;
+    flex-direction: column;
+    max-height: 90vh;
+    color: #fff; /* Fix the black font issue */
 
     .modal-header {
         display: flex;
         justify-content: space-between;
         align-items: center;
         margin-bottom: 24px;
+        flex-shrink: 0;
 
         h3 {
             margin: 0;
@@ -388,6 +446,33 @@ $primary-dark: #1a3a8f;
             font-size: 2rem;
             cursor: pointer;
         }
+    }
+
+    .modal-body {
+        flex: 1;
+        overflow-y: auto;
+        padding-right: 8px;
+        margin-right: -8px;
+
+        /* Estilización del scrollbar */
+        &::-webkit-scrollbar {
+            width: 6px;
+        }
+        &::-webkit-scrollbar-track {
+            background: rgba(0, 0, 0, 0.1);
+            border-radius: 3px;
+        }
+        &::-webkit-scrollbar-thumb {
+            background: rgba($accent, 0.3);
+            border-radius: 3px;
+            &:hover {
+                background: rgba($accent, 0.5);
+            }
+        }
+    }
+
+    .modal-footer {
+        flex-shrink: 0;
     }
 }
 
@@ -403,11 +488,13 @@ $primary-dark: #1a3a8f;
             font-size: 0.75rem;
             opacity: 0.6;
             margin-bottom: 4px;
+            color: rgba(255, 255, 255, 0.6);
         }
 
         p {
             margin: 0;
             font-weight: 600;
+            color: #fff;
         }
 
         &.full {
@@ -433,6 +520,7 @@ $primary-dark: #1a3a8f;
         td {
             padding: 12px;
             border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            color: #fff;
         }
 
         .qty {
@@ -478,6 +566,10 @@ $primary-dark: #1a3a8f;
         grid-template-columns: 420px 1fr;
         gap: 40px;
         align-items: start;
+        max-height: none;
+        overflow-y: visible;
+        padding-right: 0;
+        margin-right: 0;
     }
 
     .edit-warning-banner {
@@ -724,4 +816,89 @@ $primary-dark: #1a3a8f;
 
 .animate-fade-in {
     animation: fadeIn 0.4s ease forwards;
+}
+
+.report-modal {
+    width: 650px !important;
+    max-width: 90vw;
+    
+    .report-modal-desc {
+        font-size: 0.95rem;
+        opacity: 0.85;
+        line-height: 1.5;
+        margin: 0 0 24px 0;
+        color: rgba(255, 255, 255, 0.9);
+    }
+
+    .report-options-container {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+    }
+
+    .report-card {
+        background: rgba(255, 255, 255, 0.03);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 16px;
+        padding: 20px;
+        display: flex;
+        align-items: center;
+        gap: 20px;
+        cursor: pointer;
+        text-align: left;
+        color: #fff;
+        width: 100%;
+        transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+
+        &:hover {
+            background: rgba(255, 255, 255, 0.08);
+            border-color: rgba($accent, 0.4);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+            transform: translateY(-3px);
+
+            .card-arrow {
+                color: $accent;
+                opacity: 1;
+                transform: translateX(5px);
+            }
+        }
+
+        .card-icon {
+            font-size: 2.2rem;
+            background: rgba($accent, 0.1);
+            border-radius: 12px;
+            width: 55px;
+            height: 55px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            color: $accent;
+            border: 1px solid rgba($accent, 0.2);
+        }
+
+        .card-info {
+            flex: 1;
+
+            h4 {
+                margin: 0 0 6px 0;
+                font-size: 1.1rem;
+                font-weight: 700;
+                color: $accent;
+            }
+
+            p {
+                margin: 0;
+                font-size: 0.85rem;
+                opacity: 0.7;
+                line-height: 1.4;
+            }
+        }
+
+        .card-arrow {
+            font-size: 1.2rem;
+            opacity: 0.5;
+            transition: transform 0.3s ease, color 0.3s ease, opacity 0.3s ease;
+        }
+    }
 }

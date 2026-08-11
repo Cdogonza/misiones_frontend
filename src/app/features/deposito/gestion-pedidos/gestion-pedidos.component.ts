@@ -36,6 +36,7 @@ export class GestionPedidosComponent implements OnInit {
 
   // Edición
   isEditing = false;
+  isReportModalOpen = false;
   editForm = {
     codigo_unidad_destino: null as number | null,
     fecha_inicio: '',
@@ -117,9 +118,9 @@ export class GestionPedidosComponent implements OnInit {
         p.estado === 'pendiente' || p.estado === 'entregado'
       );
     } else if (this.activeFilter === 'inactivos') {
-      // Inactivos: Devuelto, Rechazado
+      // Inactivos: Devuelto, Rechazado, Reposicion
       baseList = this.pedidos.filter(p =>
-        p.estado === 'devuelto' || p.estado === 'rechazado'
+        p.estado === 'devuelto' || p.estado === 'rechazado' || p.estado === 'reposicion'
       );
     } else {
       // Borradores
@@ -141,7 +142,7 @@ export class GestionPedidosComponent implements OnInit {
       return this.pedidos.filter(p => p.estado === 'pendiente' || p.estado === 'entregado').length;
     }
     if (type === 'inactivos') {
-      return this.pedidos.filter(p => p.estado === 'devuelto' || p.estado === 'rechazado').length;
+      return this.pedidos.filter(p => p.estado === 'devuelto' || p.estado === 'rechazado' || p.estado === 'reposicion').length;
     }
     return this.pedidos.filter(p => p.estado === 'borrador').length;
   }
@@ -302,7 +303,7 @@ export class GestionPedidosComponent implements OnInit {
     // Si el usuario intenta confirmar (pasar a pendiente) o si ya era un pedido confirmado, exigimos campos obligatorios
     const finalStatus = nuevoEstado || this.selectedPedido.estado;
     
-    if (finalStatus !== 'borrador') {
+    if (finalStatus !== 'borrador' && finalStatus !== 'reposicion') {
       if (!this.editForm.codigo_unidad_destino || !this.editForm.fecha_inicio || !this.editForm.fecha_fin) {
         alert('⚠️ Campos requeridos para la confirmación:\n\nPara confirmar y procesar este pedido, es obligatorio ingresar la Unidad de Destino, la Fecha de Inicio y la Fecha de Fin.');
         return;
@@ -373,7 +374,93 @@ export class GestionPedidosComponent implements OnInit {
       case 'devuelto': return 'status-returned';
       case 'rechazado': return 'status-rejected';
       case 'borrador': return 'status-draft';
+      case 'reposicion': return 'status-replenishment';
       default: return '';
     }
+  }
+
+  // --- MÉTODOS DE REPORTE DE PRÉSTAMOS ---
+  openReportModal(): void {
+    const prestados = this.pedidos.filter(p => p.estado === 'entregado');
+    if (prestados.length === 0) {
+      alert('Actualmente no existen equipos o pedidos en estado prestado ("ENTREGADO") para generar un reporte.');
+      return;
+    }
+    this.isReportModalOpen = true;
+  }
+
+  closeReportModal(): void {
+    this.isReportModalOpen = false;
+  }
+
+  generateReportByUnit(): void {
+    const prestados = this.pedidos.filter(p => p.estado === 'entregado');
+    const groupsMap: { [key: string]: any[] } = {};
+
+    prestados.forEach(p => {
+      const name = p.unidad_destino_nombre || 
+                   this.unidades.find(u => u.codigo_unidad === p.codigo_unidad_destino)?.nombre_de_la_unidad || 
+                   'Unidad Desconocida';
+      
+      if (!groupsMap[name]) {
+        groupsMap[name] = [];
+      }
+      
+      if (p.detalle && p.detalle.length > 0) {
+        p.detalle.forEach((item: any) => {
+          groupsMap[name].push({
+            cantidad: item.cantidad,
+            componente: item.componente || item.nombre,
+            serie: item.serie || '-',
+            idpedido: p.idpedido,
+            fecha_fin: p.fecha_fin
+          });
+        });
+      }
+    });
+
+    const groupedData = Object.keys(groupsMap).map(key => ({
+      unidadNombre: key,
+      items: groupsMap[key]
+    }));
+
+    this.pdfService.generateLoanedByUnitPDF(groupedData);
+    this.isReportModalOpen = false;
+  }
+
+  generateReportByEquipment(): void {
+    const prestados = this.pedidos.filter(p => p.estado === 'entregado');
+    const eqMap: { [key: string]: { total: number, distribucion: any[] } } = {};
+
+    prestados.forEach(p => {
+      const name = p.unidad_destino_nombre || 
+                   this.unidades.find(u => u.codigo_unidad === p.codigo_unidad_destino)?.nombre_de_la_unidad || 
+                   'Unidad Desconocida';
+      
+      if (p.detalle && p.detalle.length > 0) {
+        p.detalle.forEach((item: any) => {
+          const compName = item.componente || item.nombre;
+          if (!eqMap[compName]) {
+            eqMap[compName] = { total: 0, distribucion: [] };
+          }
+          eqMap[compName].total += item.cantidad;
+          eqMap[compName].distribucion.push({
+            unidadNombre: name,
+            cantidad: item.cantidad,
+            fecha_fin: p.fecha_fin,
+            idpedido: p.idpedido
+          });
+        });
+      }
+    });
+
+    const aggregatedData = Object.keys(eqMap).map(key => ({
+      componente: key,
+      cantidadTotal: eqMap[key].total,
+      distribucion: eqMap[key].distribucion
+    }));
+
+    this.pdfService.generateLoanedByEquipmentPDF(aggregatedData);
+    this.isReportModalOpen = false;
   }
 }

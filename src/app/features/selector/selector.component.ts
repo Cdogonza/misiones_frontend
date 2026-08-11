@@ -37,7 +37,7 @@ export class SelectorComponent implements OnInit {
             } 
             
             if (this.auth.canAccessMantenimiento()) {
-                const userSala = this.salas.find(s => oficina.includes(s.name));
+                const userSala = this.salas.find(s => oficina.toLowerCase().includes(s.name.toLowerCase()));
                 if (userSala) {
                     this.router.navigate([userSala.path]);
                 } else {
@@ -59,7 +59,7 @@ export class SelectorComponent implements OnInit {
         const isRecYEntrega = oficina.toLowerCase().includes('rec. y entrega');
         
         // Buscar si el usuario pertenece a alguna sala
-        const userSala = this.salas.find(s => oficina.includes(s.name));
+        const userSala = this.salas.find(s => oficina.toLowerCase().includes(s.name.toLowerCase()));
 
         // Inspecciones es el dashboard por defecto, a menos que sea una oficina exclusiva
         const isOnlyMantenimiento = hasMantenimiento && !hasJefatura && !isDeposito && !isAdmin;
@@ -98,7 +98,7 @@ export class SelectorComponent implements OnInit {
         const hasJefatura = this.auth.isJefatura();
         
         // Rec. y Entrega y Salas ven el botón de Mantenimiento (o sus subsecciones)
-        const isSala = this.salas.some(s => oficina.includes(s.name));
+        const isSala = this.salas.some(s => oficina.toLowerCase().includes(s.name.toLowerCase()));
         return oficina.toLowerCase().includes('rec. y entrega') || isSala || hasJefatura || isSuperAdmin;
     }
 
@@ -108,9 +108,9 @@ export class SelectorComponent implements OnInit {
         const hasJefatura = this.auth.isJefatura();
         
         // Admin de una oficina solo ve su oficina
-        const isAdminOfThisSala = this.auth.isAdmin() && oficina.includes(salaName);
+        const isAdminOfThisSala = this.auth.isAdmin() && oficina.toLowerCase().includes(salaName.toLowerCase());
         
-        return oficina.includes(salaName) || hasJefatura || isSuperAdmin;
+        return oficina.toLowerCase().includes(salaName.toLowerCase()) || hasJefatura || isSuperAdmin;
     }
 
     hasAnySalaAccess(): boolean {
@@ -125,9 +125,13 @@ export class SelectorComponent implements OnInit {
         this.router.navigate(['/deposito']);
     }
 
+    goToApoyos(): void {
+        this.router.navigate(['/apoyos']);
+    }
+
     goToMantenimiento(): void {
         const oficina = this.auth.getUserOficina() || '';
-        const userSala = this.salas.find(s => oficina.includes(s.name));
+        const userSala = this.salas.find(s => oficina.toLowerCase().includes(s.name.toLowerCase()));
         
         if (userSala && !this.auth.isJefatura() && !this.auth.isSuperAdmin()) {
             this.router.navigate([userSala.path]);

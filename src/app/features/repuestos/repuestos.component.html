@@ -12,7 +12,7 @@
         <nav class="nav-menu">
             <div class="nav-divider"></div>
             <p class="nav-hint">Panel de Control</p>
-            @if (auth.isJefatura()) {
+            @if (auth.isJefatura() || auth.isSuperAdmin()) {
             <button class="nav-item btn-switch" (click)="goToSelector()">
                 <span class="icon">🔀</span> Cambiar Oficina
             </button>
@@ -74,6 +74,7 @@
                             <th>Nombre</th>
                             <th>Descripción</th>
                             <th>Costo</th>
+                            <th>Stock</th>
                             <th class="actions-col">Acciones</th>
                         </tr>
                     </thead>
@@ -83,6 +84,7 @@
                             <td><strong>{{ item.nombre }}</strong></td>
                             <td>{{ item.descripcion }}</td>
                             <td>{{ item.costo | currency:'USD' }}</td>
+                            <td>{{ item.stock !== undefined ? item.stock : 0 }}</td>
                             <td class="actions-cell">
                                 <button class="btn-action edit" (click)="onEdit(item)" title="Editar">
                                     ✏️
@@ -95,14 +97,14 @@
 
                         <!-- Empty State Row -->
                         <tr *ngIf="filteredRepuestos.length === 0 && !loading">
-                            <td colspan="5" class="empty-msg">
+                            <td colspan="6" class="empty-msg">
                                 No se encontraron repuestos.
                             </td>
                         </tr>
 
                         <!-- Loading Row -->
                         <tr *ngIf="loading">
-                            <td colspan="5">
+                            <td colspan="6">
                                 <div class="loader-container">
                                     <div class="spinner"></div>
                                     <p>Cargando datos...</p>
@@ -136,6 +138,10 @@
                     <div class="form-group">
                         <label>Costo (USD)</label>
                         <input type="number" [(ngModel)]="currentRepuesto.costo" name="costo" placeholder="0.00">
+                    </div>
+                    <div class="form-group">
+                        <label>Cantidad en Stock</label>
+                        <input type="number" [(ngModel)]="currentRepuesto.stock" name="stock" placeholder="0">
                     </div>
                 </form>
             </div>

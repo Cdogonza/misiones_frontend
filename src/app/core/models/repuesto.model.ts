@@ -3,4 +3,5 @@ export interface Repuesto {
     nombre: string;
     descripcion: string;
     costo: number;
+    stock?: number;
 }

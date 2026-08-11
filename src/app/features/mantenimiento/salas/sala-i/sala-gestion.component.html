@@ -1,4 +1,4 @@
-<div class="dashboard-container">
+<div class="dashboard-container" *ngIf="!isBudgetScreenOpen">
     <!-- SIDEBAR -->
     <aside class="sidebar">
         <div class="sidebar-header">
@@ -12,7 +12,7 @@
         <nav class="nav-menu">
             <div class="nav-divider"></div>
             <p class="nav-hint">Panel de Control</p>
-             @if (auth.isJefatura()) {
+             @if (auth.isJefatura() || auth.isSuperAdmin()) {
             <button class="btn-switch-panel" (click)="goToSelector()">
                 <span class="icon">🔀</span> Cambiar Oficina
             </button>
@@ -51,12 +51,12 @@
             </div>
         </header>
 
-        <!-- TOOLBAR -->
         <div class="view-toolbar">
             <div class="toolbar-search">
                 <span class="btn-search-icon">🔍</span>
                 <input type="text" 
                        [(ngModel)]="searchText" 
+                       (ngModelChange)="currentPage = 1"
                        placeholder="Buscar equipo, serie o procedencia..." 
                        class="tool-search-input">
             </div>
@@ -64,11 +64,16 @@
                 <span class="btn-search-icon">📄</span>
                 <input type="text" 
                        [(ngModel)]="searchBoletaText" 
+                       (ngModelChange)="currentPage = 1"
                        placeholder="Filtrar por Boleta..." 
                        class="tool-search-input">
             </div>
 
             <div class="toolbar-actions">
+                <button class="btn-tool btn-reporte-sala" (click)="generateRoomReport()">
+                    <span class="icon">📊</span>
+                    Reporte por Unidad
+                </button>
                 <button class="btn-tool" (click)="loadData()">
                     <span class="icon">🔄</span>
                     Actualizar
@@ -79,9 +84,31 @@
         <!-- TABLE SECTION -->
         <div class="table-card">
             <div class="table-responsive">
+                <!-- Bulk Actions Toolbar -->
+                <div class="bulk-actions-bar animate-slide-down" *ngIf="selectedMantenimientos.size > 0">
+                    <div class="selection-count">
+                        <span>{{ selectedMantenimientos.size }}</span> equipos seleccionados
+                    </div>
+                    <button class="btn-bulk-action" (click)="onBulkEdit()">
+                        <span class="icon">✏️</span> Informe Técnico
+                    </button>
+                    <button class="btn-bulk-action" (click)="onBulkPresupuesto()" [disabled]="selectedMantenimientos.size > 1" [title]="selectedMantenimientos.size > 1 ? 'El presupuesto/cotización se debe armar para un equipo individual.' : 'Armar Presupuesto'">
+                        <span class="icon">💰</span> Presupuesto
+                    </button>
+                    <button class="btn-bulk-action" (click)="onBulkFinish()">
+                        <span class="icon">🚚</span> Finalizar Trabajo
+                    </button>
+                    <button class="btn-bulk-cancel" (click)="selectedMantenimientos.clear()">
+                        Cancelar
+                    </button>
+                </div>
+
                 <table class="data-table">
                     <thead>
                         <tr>
+                            <th class="checkbox-col">
+                                <input type="checkbox" [checked]="isAllSelected()" (change)="toggleAll()">
+                            </th>
                             <th>ID</th>
                             <th>Boleta</th>
                             <th>{{ activeFilter === 'activos' ? 'Fecha Ingreso' : 'Fecha Egreso' }}</th>
@@ -89,27 +116,51 @@
                             <th>Marca</th>
                             <th>Nro Serie</th>
                             <th>Procedencia</th>
+                            <th>Ubicación</th>
                             <th>Estado</th>
                             <th>Técnico</th>
                             <th class="actions-col">Acciones</th>
                         </tr>
                     </thead>
                     <tbody>
-                        <tr *ngFor="let item of filteredMantenimientos">
-                            <td>#{{ item.id_mantenimiento }}</td>
-                            <td><span class="boleta-badge" *ngIf="item.id_boleta">{{ item.id_boleta }}</span></td>
+                        <tr *ngFor="let item of displayMantenimientos"
+                            [class.row-selected]="selectedMantenimientos.has(item.id_mantenimiento!)"
+                            [class.group-header]="item.isGroupHeader"
+                            [class.group-child]="item.isGroupChild"
+                            [class.has-multiple]="item.hasMultiple"
+                            (click)="item.hasMultiple && toggleBoleta(item.id_boleta)">
+                            
+                            <td class="checkbox-cell" (click)="$event.stopPropagation()">
+                                <input type="checkbox" [checked]="selectedMantenimientos.has(item.id_mantenimiento!)" (change)="toggleSelection(item.id_mantenimiento!)">
+                            </td>
+                            <td>
+                                <span class="expand-icon" *ngIf="item.hasMultiple">
+                                    {{ item.isExpanded ? '▼' : '▶' }}
+                                </span>
+                                #{{ item.id_mantenimiento }}
+                            </td>
+                            <td>
+                                <div class="boleta-info" *ngIf="item.isGroupHeader">
+                                    <span class="boleta-badge clickable" *ngIf="item.id_boleta" (click)="$event.stopPropagation(); verBoletaIngreso(item.id_boleta)">
+                                        {{ item.id_boleta }}
+                                    </span>
+                                    <span class="group-count" *ngIf="item.hasMultiple">({{ item.groupCount }})</span>
+                                </div>
+                                <span class="child-indicator" *ngIf="item.isGroupChild">↳</span>
+                            </td>
                             <td>{{ (activeFilter === 'activos' ? item.fecha_entrada : item.fecha_final) | date:'dd/MM/yyyy' }}</td>
                             <td><strong>{{ item.equipo }}</strong></td>
                             <td>{{ item.marca }}</td>
                             <td><code>{{ item.nro_serie }}</code></td>
                             <td>{{ item.procedencia }}</td>
+                            <td>{{ item.ubicacion }}</td>
                             <td>
                                 <span class="badge" [attr.data-status]="item.estado">
                                     {{ item.estado }}
                                 </span>
                             </td>
                             <td>{{ item.tecnico || 'Sin asignar' }}</td>
-                            <td class="actions-cell">
+                            <td class="actions-cell" (click)="$event.stopPropagation()">
                                 <button class="btn-action edit" (click)="onEdit(item)" title="Cargar Informe/Estado">
                                     ✏️
                                 </button>
@@ -123,15 +174,15 @@
                         </tr>
 
                         <!-- Empty State Row -->
-                        <tr *ngIf="filteredMantenimientos.length === 0 && !loading">
-                            <td colspan="10" class="empty-msg">
+                        <tr *ngIf="displayMantenimientos.length === 0 && !loading">
+                            <td colspan="12" class="empty-msg">
                                 No hay equipos asignados a esta sala en esta categoría.
                             </td>
                         </tr>
 
                         <!-- Loading Row -->
                         <tr *ngIf="loading">
-                            <td colspan="10">
+                            <td colspan="12">
                                 <div class="loader-container">
                                     <div class="spinner"></div>
                                     <p>Cargando datos...</p>
@@ -140,6 +191,33 @@
                         </tr>
                     </tbody>
                 </table>
+            </div>
+
+            <!-- PAGINATION CONTROLS -->
+            <div class="pagination-container">
+                <div class="pagination-info">
+                    Mostrando página <strong>{{ currentPage }}</strong> de {{ totalPages || 1 }}
+                </div>
+                <div class="pagination-actions">
+                    <button class="btn-page" [disabled]="currentPage === 1 || totalPages <= 1" (click)="prevPage()">
+                        Anterior
+                    </button>
+                    
+                    <div class="page-numbers">
+                        <button *ngFor="let p of pages" 
+                                class="btn-number" 
+                                [class.active]="p === currentPage"
+                                (click)="setPage(p)">
+                            {{ p }}
+                        </button>
+                        <!-- Fallback si no hay páginas -->
+                        <button *ngIf="totalPages <= 1" class="btn-number active">1</button>
+                    </div>
+
+                    <button class="btn-page" [disabled]="currentPage === totalPages || totalPages <= 1" (click)="nextPage()">
+                        Siguiente
+                    </button>
+                </div>
             </div>
         </div>
     </main>
@@ -157,22 +235,39 @@
                     <strong>{{ currentRecord.equipo }}</strong> | Serie: {{ currentRecord.nro_serie }}
                 </div>
 
+                <!-- Selector de Equipos de la misma Boleta -->
+                <div class="sibling-selection-container" *ngIf="boletaSiblingEquipos.length > 0">
+                    <p class="sibling-title">
+                        <span *ngIf="currentRecord.id_boleta">Boleta: <strong>{{ currentRecord.id_boleta }}</strong></span>
+                        <span *ngIf="!currentRecord.id_boleta">Equipos Seleccionados</span>
+                        (Múltiple Equipo)
+                    </p>
+                    <p class="sibling-subtitle">Selecciona los otros equipos a los que deseas aplicar este mismo Informe Técnico:</p>
+                    <div class="sibling-checkbox-list">
+                        <label class="checkbox-container sibling-item">
+                            <input type="checkbox" [checked]="selectedBoletaEquipos.has(currentRecord.id_mantenimiento!)" (change)="toggleSiblingSelection(currentRecord.id_mantenimiento!)">
+                            <span class="checkmark"></span>
+                            <span class="item-text">
+                                <strong>{{ currentRecord.equipo }}</strong> (Serie: {{ currentRecord.nro_serie }}) 
+                                <span class="sibling-current-badge">Actual</span>
+                            </span>
+                        </label>
+                        <label class="checkbox-container sibling-item" *ngFor="let sibling of boletaSiblingEquipos">
+                            <input type="checkbox" [checked]="selectedBoletaEquipos.has(sibling.id_mantenimiento!)" (change)="toggleSiblingSelection(sibling.id_mantenimiento!)">
+                            <span class="checkmark"></span>
+                            <span class="item-text">
+                                <strong>{{ sibling.equipo }}</strong> (Serie: {{ sibling.nro_serie }}) 
+                                <span class="sibling-state-badge" [attr.data-status]="sibling.estado">{{ sibling.estado }}</span>
+                            </span>
+                        </label>
+                    </div>
+                </div>
+
                 <form class="record-form">
                     <div class="form-grid" style="grid-template-columns: 1fr;">
                         <div class="form-group styled-group">
                             <label>Técnico Responsable</label>
                             <input type="text" [(ngModel)]="currentRecord.tecnico" name="tecnico" placeholder="Nombre del técnico" class="styled-input">
-                        </div>
-
-                        <div class="form-group styled-group">
-                            <label>Estado del Equipo</label>
-                            <select [(ngModel)]="currentRecord.estado" name="estado" class="styled-select">
-                                <option value="Pendiente">Pendiente</option>
-                                <option value="Reparado">Reparado</option>
-                                <option value="Sin Reparación">Sin Reparación</option>
-                                <option value="AVISADO">AVISADO</option>
-                                <option value="DEVUELTO">DEVUELTO</option>
-                            </select>
                         </div>
 
                         <div class="form-group styled-group">
@@ -209,7 +304,10 @@
             <footer class="modal-footer">
                 <button class="btn-cancel" (click)="closeModal()" [disabled]="loading">Cancelar</button>
                 <button class="btn-confirm" (click)='saveRecord()' [disabled]="loading">
-                    {{ loading ? 'Guardando...' : 'Guardar Informe' }}
+                    {{ loading ? 'Guardando...' : 'Solo Guardar' }}
+                </button>
+                <button class="btn-pdf-generate" (click)='saveRecordAndGeneratePDF()' [disabled]="loading">
+                    📄 Guardar y Generar PDF
                 </button>
             </footer>
         </div>
@@ -256,7 +354,7 @@
                                 <li *ngFor="let r of filteredAvailableRepuestos" (click)="addRepuestoToBudget(r)">
                                     <div class="suggestion-info">
                                         <span class="r-name">{{ r.nombre }}</span>
-                                        <span class="r-desc">{{ r.descripcion }}</span>
+                                        <span class="r-desc">{{ r.descripcion }} <strong *ngIf="r.stock !== undefined">(Stock: {{ r.stock }})</strong></span>
                                     </div>
                                     <span class="r-cost">${{ r.costo }}</span>
                                 </li>
@@ -285,6 +383,11 @@
                                     <label>Costo</label>
                                     <input type="number" [(ngModel)]="manualRepuesto.costo" name="mCost" 
                                            placeholder="0" class="styled-input">
+                                </div>
+                                <div class="form-group styled-group">
+                                    <label>Stock</label>
+                                    <input type="number" [(ngModel)]="manualRepuesto.stock" name="mStock" 
+                                           placeholder="1" class="styled-input">
                                 </div>
                                 <button class="btn-confirm mini-btn" (click)="saveManualRepuestoToBudget()" [disabled]="loading">
                                     ✔
@@ -315,7 +418,7 @@
                                                 <small class="item-desc" *ngIf="item.descripcion">{{ item.descripcion }}</small>
                                             </td>
                                             <td>
-                                                <input type="number" [(ngModel)]="item.cantidad" min="1" class="qty-input styled-input mini">
+                                                <input type="number" [(ngModel)]="item.cantidad" min="1" [max]="item.stock" (change)="validateBudgetQty(item)" class="qty-input styled-input mini">
                                             </td>
                                             <td>${{ item.costo_unitario }}</td>
                                             <td class="subtotal-cell">${{ item.cantidad * item.costo_unitario }}</td>
@@ -364,8 +467,36 @@
                 </div>
                 
                 <p style="margin-bottom: 20px; color: rgba(255, 255, 255, 0.7);">
-                    Al finalizar, el equipo será movido a la oficina de <strong>Rec. y Entrega</strong> para su devolución al usuario.
+                    Al finalizar, el o los equipos seleccionados serán movidos a la oficina de <strong>Rec. y Entrega</strong> para su devolución al usuario.
                 </p>
+
+                <!-- Selector de Equipos de la misma Boleta para Finalización -->
+                <div class="sibling-selection-container" *ngIf="boletaSiblingEquipos.length > 0" style="margin-bottom: 20px;">
+                    <p class="sibling-title">
+                        <span *ngIf="currentRecord.id_boleta">Boleta: <strong>{{ currentRecord.id_boleta }}</strong></span>
+                        <span *ngIf="!currentRecord.id_boleta">Equipos Seleccionados</span>
+                        (Múltiple Equipo)
+                    </p>
+                    <p class="sibling-subtitle">Selecciona los otros equipos que también deseas finalizar y enviar a Rec. y Entrega:</p>
+                    <div class="sibling-checkbox-list">
+                        <label class="checkbox-container sibling-item">
+                            <input type="checkbox" [checked]="selectedBoletaEquipos.has(currentRecord.id_mantenimiento!)" (change)="toggleSiblingSelection(currentRecord.id_mantenimiento!)">
+                            <span class="checkmark"></span>
+                            <span class="item-text">
+                                <strong>{{ currentRecord.equipo }}</strong> (Serie: {{ currentRecord.nro_serie }}) 
+                                <span class="sibling-current-badge">Actual</span>
+                            </span>
+                        </label>
+                        <label class="checkbox-container sibling-item" *ngFor="let sibling of boletaSiblingEquipos">
+                            <input type="checkbox" [checked]="selectedBoletaEquipos.has(sibling.id_mantenimiento!)" (change)="toggleSiblingSelection(sibling.id_mantenimiento!)">
+                            <span class="checkmark"></span>
+                            <span class="item-text">
+                                <strong>{{ sibling.equipo }}</strong> (Serie: {{ sibling.nro_serie }}) 
+                                <span class="sibling-state-badge" [attr.data-status]="sibling.estado">{{ sibling.estado }}</span>
+                            </span>
+                        </label>
+                    </div>
+                </div>
 
                 <div class="form-group styled-group">
                     <label>Falla Inicial</label>
@@ -396,6 +527,203 @@
             </footer>
         </div>
     </div>
+</div>
+
+<!-- NEW BUDGETING SCREEN (Full Screen) -->
+<div class="dashboard-container budgeting-screen-container" *ngIf="isBudgetScreenOpen">
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+        <div class="sidebar-header">
+            <img src="/logo.png" alt="Logo" class="mini-logo">
+            <div class="header-text">
+                <h2>{{ salaName }}</h2>
+                <p>Presupuestos</p>
+            </div>
+        </div>
+
+        <nav class="nav-menu">
+            <div class="nav-divider"></div>
+            <button class="btn-logout" (click)="closeBudgetScreen()">
+                <span class="icon">⬅</span> Volver a la Sala
+            </button>
+        </nav>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+        <header class="content-header">
+            <div class="header-left">
+                <h1>Presupuesto Detallado - Boleta: {{ budgetBoletaId }}</h1>
+                <p>Configura los informes de reparación y repuestos para cada equipo de la boleta de forma del técnico.</p>
+            </div>
+            
+            <div class="user-info" (click)="onProfileClick()">
+                <div class="avatar">{{ profile.username.charAt(0).toUpperCase() }}</div>
+                <div class="details">
+                    <span class="username">{{ profile.username }}</span>
+                    <span class="role">{{ profile.rol || 'Técnico' }}</span>
+                </div>
+            </div>
+        </header>
+
+        <div class="view-toolbar">
+            <div class="toolbar-search" style="flex: 1; max-width: 400px;">
+                <span class="btn-search-icon">👤</span>
+                <input type="text" [(ngModel)]="budgetTecnicoGlobal" name="budgetTecnicoGlobal" 
+                       placeholder="Nombre del técnico responsable..." class="tool-search-input">
+            </div>
+            <div class="toolbar-actions">
+                <button class="btn-tool" (click)="closeBudgetScreen()">
+                    Cancelar
+                </button>
+                <button class="btn-tool btn-confirm-top" (click)="confirmAllBudgets()" [disabled]="loading" style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); border: none;">
+                    🚀 {{ loading ? 'Guardando...' : 'Confirmar Presupuestos (' + getOverallTotal() + ')' }}
+                </button>
+            </div>
+        </div>
+
+        <!-- MAIN TABLE FOR BUDGETS -->
+        <div class="table-card budget-list-card">
+            <div class="table-responsive">
+                <table class="data-table budget-table-fullscreen">
+                    <thead>
+                        <tr>
+                            <th class="checkbox-col" style="width: 50px;">
+                                <!-- No global check -->
+                            </th>
+                            <th style="width: 280px;">Equipo / Datos</th>
+                            <th style="width: 320px;">Detalle de Reparación</th>
+                            <th>Repuestos Individuales</th>
+                            <th style="width: 140px; text-align: right;">Costo Fila</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr *ngFor="let eq of budgetEquipos" [class.row-selected]="eq.isSelected">
+                            <!-- Checkbox selection -->
+                            <td class="checkbox-cell">
+                                <input type="checkbox" [(ngModel)]="eq.isSelected">
+                            </td>
+
+                            <!-- Equipment Details -->
+                            <td>
+                                <div class="eq-details-box" style="display: flex; flex-direction: column; gap: 4px;">
+                                    <span class="eq-id" style="font-size: 0.8rem; color: #f5c518; font-weight: 700;">#{{ eq.mantenimiento.id_mantenimiento }}</span>
+                                    <strong class="eq-name" style="font-size: 1.05rem; color: #fff;">{{ eq.mantenimiento.equipo }}</strong>
+                                    <span class="eq-meta" style="font-size: 0.85rem; color: rgba(255,255,255,0.7);">Marca: {{ eq.mantenimiento.marca }}</span>
+                                    <span class="eq-meta" style="font-size: 0.85rem; color: rgba(255,255,255,0.7);">Serie: <code>{{ eq.mantenimiento.nro_serie }}</code></span>
+                                    <div class="eq-meta desc-inicial" style="font-size: 0.85rem; color: #f5c518; margin-top: 6px; padding: 6px; background: rgba(0,0,0,0.2); border-radius: 6px;">
+                                        <strong>Falla:</strong> {{ eq.mantenimiento.desc_inicial || 'Sin descripción' }}
+                                    </div>
+                                </div>
+                            </td>
+
+                            <!-- Repair details and state -->
+                            <td>
+                                <div class="repair-edit-box" style="display: flex; flex-direction: column; gap: 12px;">
+                                    <div class="form-group styled-group" style="margin: 0;">
+                                        <label style="font-size: 0.8rem;">Estado de Trabajo</label>
+                                        <select [(ngModel)]="eq.mantenimiento.estado" [disabled]="!eq.isSelected" class="styled-input mini-select" style="padding: 6px 10px; font-size: 0.85rem;">
+                                            <option value="Pendiente">Pendiente</option>
+                                            <option value="En Curso">En Curso</option>
+                                            <option value="Reparado">Reparado</option>
+                                            <option value="No Reparable">No Reparable</option>
+                                            <option value="A la espera de repuesto">A la espera de repuesto</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group styled-group" style="margin: 0;">
+                                        <label style="font-size: 0.8rem;">Detalle Técnico / Reparación</label>
+                                        <textarea [(ngModel)]="eq.mantenimiento.desc_final" [disabled]="!eq.isSelected" rows="4" 
+                                                  placeholder="Escriba aquí los detalles del trabajo..." class="styled-input mini-textarea" style="padding: 8px; font-size: 0.85rem; height: 90px;"></textarea>
+                                    </div>
+                                </div>
+                            </td>
+
+                            <!-- Repuestos loaded for this equipment -->
+                            <td>
+                                <div class="eq-repuestos-box" *ngIf="eq.isSelected">
+                                    <!-- Search / Autocomplete -->
+                                    <div class="search-repuesto-row" style="position: relative; margin-bottom: 8px;">
+                                        <input type="text" 
+                                               [(ngModel)]="eq.searchRepuestoText" 
+                                               placeholder="Buscar repuesto para este equipo..." 
+                                               class="styled-input mini-search"
+                                               style="width: 100%; padding: 6px 12px; font-size: 0.85rem;"
+                                               autocomplete="off">
+                                        
+                                        <!-- Suggestions List -->
+                                        <ul class="suggestions-list row-suggestions" *ngIf="getFilteredAvailableRepuestosForEq(eq.searchRepuestoText).length > 0" style="position: absolute; width: 100%; z-index: 10;">
+                                            <li *ngFor="let r of getFilteredAvailableRepuestosForEq(eq.searchRepuestoText)" (click)="addRepuestoToEquipment(eq, r)" style="padding: 8px 12px; display: flex; justify-content: space-between; align-items: center; background: #1a2a4e; border-bottom: 1px solid rgba(255,255,255,0.05); cursor: pointer;">
+                                                <div class="suggestion-info">
+                                                    <span class="r-name" style="font-weight: 600; color: #f5c518; display: block; font-size: 0.85rem;">{{ r.nombre }}</span>
+                                                    <span class="r-desc" style="font-size: 0.75rem; color: rgba(255,255,255,0.6);">{{ r.descripcion }} <strong *ngIf="r.stock !== undefined">(Stock: {{ r.stock }})</strong></span>
+                                                </div>
+                                                <span class="r-cost" style="font-weight: 700; color: #10b981; font-size: 0.85rem;">${{ r.costo }}</span>
+                                            </li>
+                                        </ul>
+                                    </div>
+
+                                    <button class="btn-manual-toggle-mini" (click)="toggleEquipmentManualForm(eq)" style="background: none; border: none; color: #f5c518; font-size: 0.8rem; cursor: pointer; padding: 0; margin-bottom: 8px; display: block; text-decoration: underline;">
+                                        {{ eq.showManualForm ? '✖ Cancelar carga manual' : '➕ Carga manual al catálogo' }}
+                                    </button>
+
+                                    <!-- Mini Manual Entry Form -->
+                                    <div class="manual-entry-form-mini" *ngIf="eq.showManualForm" style="margin-bottom: 12px; padding: 10px; background: rgba(255,255,255,0.03); border-radius: 8px; border: 1px dashed rgba(255,255,255,0.1);">
+                                        <div class="manual-mini-grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                                            <input type="text" [(ngModel)]="eq.manualRepuesto.nombre" placeholder="Nombre" class="styled-input mini-input" style="padding: 4px 8px; font-size: 0.8rem;">
+                                            <input type="text" [(ngModel)]="eq.manualRepuesto.descripcion" placeholder="Descripción" class="styled-input mini-input" style="padding: 4px 8px; font-size: 0.8rem;">
+                                            <input type="number" [(ngModel)]="eq.manualRepuesto.costo" placeholder="Costo" class="styled-input mini-input" style="padding: 4px 8px; font-size: 0.8rem;">
+                                            <input type="number" [(ngModel)]="eq.manualRepuesto.stock" placeholder="Stock" class="styled-input mini-input" style="padding: 4px 8px; font-size: 0.8rem;">
+                                            <button class="btn-confirm" (click)="saveEquipmentManualRepuesto(eq)" [disabled]="loading" style="grid-column: span 2; padding: 4px;">✔ Guardar en Catálogo</button>
+                                        </div>
+                                    </div>
+
+                                    <!-- Table of added spare parts -->
+                                    <div class="added-repuestos-list" *ngIf="eq.budgetItems.length > 0" style="display: flex; flex-direction: column; gap: 6px; max-height: 150px; overflow-y: auto;">
+                                        <div class="added-item-row" *ngFor="let rip of eq.budgetItems; let idx = index" style="display: flex; justify-content: space-between; align-items: center; padding: 6px 8px; background: rgba(255,255,255,0.02); border-radius: 6px; border: 1px solid rgba(255,255,255,0.05); font-size: 0.8rem;">
+                                            <span class="rip-name" [title]="rip.descripcion" style="font-weight: 500; color: #fff; width: 35%;">{{ rip.nombre }}</span>
+                                            <div class="rip-qty-ctrl" style="display: flex; align-items: center; gap: 4px; width: 25%;">
+                                                <input type="number" [(ngModel)]="rip.cantidad" min="1" (change)="validateEquipmentBudgetQty(eq, rip)" class="styled-input qty-input-mini" style="width: 65px; padding: 2px 4px; font-size: 0.8rem; text-align: center;">
+                                                <span class="rip-stock" style="font-size: 0.75rem; color: rgba(255,255,255,0.5);">/{{ rip.stock }}</span>
+                                            </div>
+                                            <span class="rip-cost" style="color: rgba(255,255,255,0.6); width: 15%;">${{ rip.costo_unitario }}</span>
+                                            <span class="rip-subtotal" style="font-weight: 700; color: #f5c518; width: 15%; text-align: right;">${{ rip.cantidad * rip.costo_unitario }}</span>
+                                            <button class="btn-action delete" (click)="removeRepuestoFromEquipment(eq, idx)" style="padding: 2px 4px; background: none; border: none; cursor: pointer;">🗑️</button>
+                                        </div>
+                                    </div>
+                                    <p class="no-repuestos-msg" *ngIf="eq.budgetItems.length === 0" style="font-size: 0.8rem; color: rgba(255,255,255,0.4); margin: 4px 0;">Sin repuestos cargados.</p>
+                                </div>
+                                <div class="eq-disabled-msg" *ngIf="!eq.isSelected" style="font-size: 0.85rem; color: rgba(255,255,255,0.4); font-style: italic;">
+                                    Marque la casilla de este equipo para poder presupuestarlo.
+                                </div>
+                            </td>
+
+                            <!-- Row Subtotal -->
+                            <td style="text-align: right; vertical-align: middle;">
+                                <strong class="row-total-amount" *ngIf="eq.isSelected" style="font-size: 1.15rem; color: #fbbf24;">${{ getEquipmentTotal(eq) }}</strong>
+                                <span class="row-total-disabled" *ngIf="!eq.isSelected" style="color: rgba(255,255,255,0.3); font-style: italic;">-</span>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Total Budget Summary -->
+            <div class="overall-budget-summary" style="display: flex; justify-content: flex-end; padding: 20px; background: rgba(0, 0, 0, 0.15); border-top: 1px solid rgba(255, 255, 255, 0.05);">
+                <div class="summary-box" style="display: flex; align-items: center; gap: 15px;">
+                    <span class="summary-label" style="font-weight: 700; color: rgba(255,255,255,0.7); letter-spacing: 0.5px;">TOTAL PRESUPUESTO BOLETA:</span>
+                    <strong class="summary-total" style="font-size: 1.6rem; color: #f5c518; text-shadow: 0 0 10px rgba(245, 197, 24, 0.2);">${{ getOverallTotal() }}</strong>
+                </div>
+            </div>
+        </div>
+
+        <!-- Master Confirmation Footer -->
+        <footer class="budget-footer-actions" style="display: flex; justify-content: space-between; align-items: center; margin-top: 24px; padding: 16px 0;">
+            <button class="btn-cancel" (click)="closeBudgetScreen()" [disabled]="loading" style="padding: 12px 24px; border-radius: 8px; font-weight: 600;">Volver a la Sala</button>
+            <button class="btn-confirm big-btn" (click)="confirmAllBudgets()" [disabled]="loading" style="padding: 12px 32px; border-radius: 8px; font-weight: 700; font-size: 1rem; background: linear-gradient(135deg, #f5c518 0%, #d4a017 100%); color: #0b1e50; border: none; box-shadow: 0 4px 15px rgba(245, 197, 24, 0.3); cursor: pointer; transition: 0.2s;">
+                🚀 {{ loading ? 'Procesando...' : 'Confirmar Presupuestos y Descargar PDFs' }}
+            </button>
+        </footer>
+    </main>
 </div>
 
 

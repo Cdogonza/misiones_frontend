@@ -7,7 +7,7 @@ import { DataService } from '../../core/services/data.service';
 import { CartService } from '../../core/services/cart.service';
 import { OrderEditService } from '../../core/services/order-edit.service';
 import { UserProfile } from '../../core/models/user.model';
-import { Componente, Unidad, CartItem } from '../../core/models/data.model';
+import { Componente, Unidad, CartItem, Equipo } from '../../core/models/data.model';
 
 @Component({
   selector: 'app-deposito',
@@ -28,7 +28,13 @@ export class DepositoComponent implements OnInit {
   
   // Paginación
   currentPage = 1;
-  pageSize = 6;
+  pageSize = 10;
+
+  // Vista Activa y Equipos
+  activeView: 'componentes' | 'equipos' = 'componentes';
+  equipos: Equipo[] = [];
+  currentEquiposPage = 1;
+  equiposPageSize = 10;
 
   // Carrito UI
   isCartModalOpen = false;
@@ -375,5 +381,85 @@ export class DepositoComponent implements OnInit {
       return this.orderEditService.totalUniqueItems;
     }
     return this.cartService.totalUniqueItems;
+  }
+
+  switchView(view: 'componentes' | 'equipos'): void {
+    this.activeView = view;
+    this.searchText = '';
+    this.currentPage = 1;
+    this.currentEquiposPage = 1;
+    if (view === 'equipos' && this.equipos.length === 0) {
+      this.loadEquipos();
+    }
+  }
+
+  loadEquipos(): void {
+    this.loading = true;
+    this.dataService.getEquipos().subscribe({
+      next: (data) => {
+        this.equipos = data;
+        this.loading = false;
+      },
+      error: (err) => {
+        console.error('Error al cargar equipos:', err);
+        this.loading = false;
+      }
+    });
+  }
+
+  get filteredEquipos(): Equipo[] {
+    if (!this.searchText) return this.equipos;
+    const search = this.searchText.toLowerCase();
+    return this.equipos.filter(e => e.equipo?.toLowerCase().includes(search));
+  }
+
+  get totalEquiposPages(): number {
+    const total = Math.ceil(this.filteredEquipos.length / this.equiposPageSize);
+    return total > 0 ? total : 1;
+  }
+
+  get equiposPages(): number[] {
+    return Array.from({ length: this.totalEquiposPages }, (_, i) => i + 1);
+  }
+
+  get displayEquipos(): Equipo[] {
+    const start = (this.currentEquiposPage - 1) * this.equiposPageSize;
+    return this.filteredEquipos.slice(start, start + this.equiposPageSize);
+  }
+
+  setEquiposPage(page: number): void {
+    this.currentEquiposPage = page;
+  }
+
+  prevEquiposPage(): void {
+    if (this.currentEquiposPage > 1) {
+      this.currentEquiposPage--;
+    }
+  }
+
+  nextEquiposPage(): void {
+    if (this.currentEquiposPage < this.totalEquiposPages) {
+      this.currentEquiposPage++;
+    }
+  }
+
+  onEditEquipo(e: Equipo): void {
+    this.router.navigate(['/dashboard/edit', 'equipo', e.codigo_equipo], { queryParams: { from: 'deposito' } });
+  }
+
+  onDeleteEquipo(id: number): void {
+    if (!confirm('¿Estás seguro de que deseas eliminar este equipo?')) return;
+    this.loading = true;
+    this.dataService.deleteEquipo(id).subscribe({
+      next: () => {
+        this.equipos = this.equipos.filter(e => e.codigo_equipo !== id);
+        this.loading = false;
+        alert('Equipo eliminado con éxito.');
+      },
+      error: (err) => {
+        this.loading = false;
+        alert('Error al eliminar: ' + (err.error?.message || 'Error de servidor'));
+      }
+    });
   }
 }

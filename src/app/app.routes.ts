@@ -19,6 +19,12 @@ export const routes: Routes = [
         canActivate: [authGuard]
     },
     {
+        path: 'apoyos',
+        loadComponent: () =>
+            import('./features/apoyos/apoyos.component').then(m => m.ApoyosComponent),
+        canActivate: [authGuard]
+    },
+    {
         path: 'dashboard',
         loadComponent: () =>
             import('./features/dashboard/dashboard.component').then(m => m.DashboardComponent),

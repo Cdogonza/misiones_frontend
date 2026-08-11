@@ -15,7 +15,7 @@ import { MantenimientoStateService } from '../../core/services/mantenimiento-sta
 @Component({
     selector: 'app-mantenimiento',
     standalone: true,
-    imports: [CommonModule, FormsModule, RouterLink],
+    imports: [CommonModule, FormsModule],
     templateUrl: './mantenimiento.component.html',
     styleUrl: './mantenimiento.component.scss'
 })
@@ -166,7 +166,6 @@ export class MantenimientoComponent implements OnInit {
         this.loadingUnidades = true;
         this.dataService.getUnidades().subscribe({
             next: (data) => { 
-                console.log('Unidades cargadas:', data);
                 this.unidades = data; 
                 this.loadingUnidades = false;
             },
@@ -289,14 +288,22 @@ export class MantenimientoComponent implements OnInit {
         const userOficina = this.profile.oficina || '';
         const isSuperAdmin = this.auth.isSuperAdmin();
         const hasJefatura = this.auth.isJefatura();
-        const isRecYEntrega = userOficina === 'Rec. y Entrega';
+        const isRecYEntrega = userOficina.toLowerCase().trim() === 'rec. y entrega';
         
         // Solo Jefatura, SuperAdmin y Rec. y Entrega tienen visión total del pool de mantenimiento
         const hasFullVision = hasJefatura || isSuperAdmin || isRecYEntrega;
 
         if (!hasFullVision) {
-            // Usuarios de SALAS u otros solo ven equipos cuya ubicación coincida exactamente con su oficina
-            result = result.filter(m => m.ubicacion === userOficina);
+            // Usuarios de SALAS u otros solo ven equipos cuya ubicación coincida exactamente con su oficina (case-insensitive)
+            // O aquellos que compartan la boleta con un equipo que esté en su sala
+            const cleanOficina = userOficina.toLowerCase().trim();
+            const roomMantenimientos = result.filter(m => m.ubicacion.toLowerCase().trim() === cleanOficina);
+            const roomBoletas = new Set(roomMantenimientos.map(m => m.id_boleta).filter(Boolean));
+            
+            result = result.filter(m => 
+                m.ubicacion.toLowerCase().trim() === cleanOficina ||
+                (m.id_boleta && roomBoletas.has(m.id_boleta))
+            );
         }
         
         // 2. Filtrar por estado

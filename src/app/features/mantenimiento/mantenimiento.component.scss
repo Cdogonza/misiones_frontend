@@ -758,10 +758,19 @@ $glass-border: rgba(255, 255, 255, 0.15);
         width: 100%;
         margin-top: 8px;
         border: 2px solid rgba($accent, 0.3) !important;
-        background: rgba(0, 0, 0, 0.2) !important;
+        background: #0b1e50 !important;
         font-weight: 700 !important;
         color: $accent !important;
         letter-spacing: 1px;
+        padding: 10px;
+        border-radius: 8px;
+        outline: none;
+
+        option {
+            background-color: #0b1e50 !important;
+            color: #ffffff !important;
+            font-weight: 600;
+        }
     }
 }
 

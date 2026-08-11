@@ -40,7 +40,7 @@
             }
             <div class="nav-divider"></div>
             <p class="nav-hint">Panel de Control</p>
-            @if (auth.isJefatura()) {
+            @if (auth.isJefatura() || auth.isSuperAdmin()) {
                 <button class="nav-item btn-switch" (click)="goToSelector()">
                     <span class="icon">🔀</span> Cambiar Oficina
                 </button>
@@ -60,17 +60,23 @@
                 <h1>Gestión de Pedidos</h1>
                 <p>Monitoreo y administración de préstamos de componentes.</p>
             </div>
-
-            <div class="filter-tabs">
-                <button [class.active]="activeFilter === 'activos'" (click)="applyFilter('activos')">
-                    Activos <span>({{ countByFilter('activos') }})</span>
+ 
+            <div class="header-actions">
+                <button class="btn-reporte-prestamos" (click)="openReportModal()">
+                    <span class="icon">📊</span> Reporte de Préstamos
                 </button>
-                <button [class.active]="activeFilter === 'inactivos'" (click)="applyFilter('inactivos')">
-                    Inactivos <span>({{ countByFilter('inactivos') }})</span>
-                </button>
-                <button [class.active]="activeFilter === 'borradores'" (click)="applyFilter('borradores')">
-                    Borradores <span>({{ countByFilter('borradores') }})</span>
-                </button>
+                
+                <div class="filter-tabs">
+                    <button [class.active]="activeFilter === 'activos'" (click)="applyFilter('activos')">
+                        Activos <span>({{ countByFilter('activos') }})</span>
+                    </button>
+                    <button [class.active]="activeFilter === 'inactivos'" (click)="applyFilter('inactivos')">
+                        Inactivos <span>({{ countByFilter('inactivos') }})</span>
+                    </button>
+                    <button [class.active]="activeFilter === 'borradores'" (click)="applyFilter('borradores')">
+                        Borradores <span>({{ countByFilter('borradores') }})</span>
+                    </button>
+                </div>
             </div>
         </header>
 
@@ -148,6 +154,9 @@
                                     @if (activeFilter === 'inactivos') {
                                         <button class="btn-icon" (click)="descargarPdf(pedido, 'entrega')" title="Boleta de Entrega">📄🚚</button>
                                         <button class="btn-icon" (click)="descargarPdf(pedido, 'recepcion')" title="Boleta de Recepción">📄✅</button>
+                                        @if (pedido.estado === 'devuelto' || pedido.estado === 'reposicion') {
+                                            <button class="btn-icon revert-btn" (click)="cambiarEstado(pedido, 'entregado')" title="Cambiar a Entregado">↩</button>
+                                        }
                                     } @else if (activeFilter === 'borradores') {
                                         <button class="btn-icon resume-btn" (click)="resumeDraft(pedido)" title="Retomar Borrador">🚀</button>
                                         <button class="btn-icon delete-btn" (click)="eliminarPedido(pedido)" title="Eliminar Borrador">🗑️</button>
@@ -158,11 +167,15 @@
                                     @if (pedido.estado === 'entregado') {
                                     <button class="btn-icon status-toggle" (click)="openReturnModal(pedido)"
                                         title="Marcar como Devuelto">✅</button>
+                                    <button class="btn-icon reposicion-btn" (click)="cambiarEstado(pedido, 'reposicion')"
+                                        title="Marcar como Reposición">♻️</button>
                                     }
 
                                     @if (pedido.estado === 'pendiente') {
                                     <button class="btn-icon delivery-btn" (click)="cambiarEstado(pedido, 'entregado')"
                                         title="Marcar como Entregado">🚚</button>
+                                    <button class="btn-icon reposicion-btn" (click)="cambiarEstado(pedido, 'reposicion')"
+                                        title="Marcar como Reposición">♻️</button>
                                     <button class="btn-icon edit-btn" (click)="startEdit(pedido)"
                                         title="Editar Pedido">✏️</button>
                                     }
@@ -375,3 +388,44 @@
         </div>
     </div>
     }
+
+    <!-- Modal de Selección de Reporte de Préstamos -->
+    @if (isReportModalOpen) {
+    <div class="modal-backdrop" (click)="closeReportModal()">
+        <div class="modal-content report-modal" (click)="$event.stopPropagation()">
+            <header class="modal-header">
+                <h3>Generar Reporte de Equipos Prestados</h3>
+                <button class="btn-close" (click)="closeReportModal()">×</button>
+            </header>
+
+            <div class="modal-body">
+                <p class="report-modal-desc">Seleccione el formato del reporte PDF para exportar el estado actual de los equipos prestados a las distintas unidades.</p>
+                
+                <div class="report-options-container">
+                    <button class="report-card animate-fade-in" (click)="generateReportByUnit()">
+                        <div class="card-icon">🏢</div>
+                        <div class="card-info">
+                            <h4>Pedidos por Unidad</h4>
+                            <p>Muestra detalladamente la lista de equipos y materiales agrupados por cada una de las unidades de destino.</p>
+                        </div>
+                        <div class="card-arrow">➔</div>
+                    </button>
+
+                    <button class="report-card animate-fade-in" (click)="generateReportByEquipment()">
+                        <div class="card-icon">📦</div>
+                        <div class="card-info">
+                            <h4>Consolidado por Equipo</h4>
+                            <p>Muestra el stock total prestado de cada equipo en el sistema y distribuye en qué unidades se encuentran distribuidos.</p>
+                        </div>
+                        <div class="card-arrow">➔</div>
+                    </button>
+                </div>
+            </div>
+
+            <footer class="modal-footer">
+                <button class="btn-secondary" (click)="closeReportModal()">Cancelar</button>
+            </footer>
+        </div>
+    </div>
+    }
+

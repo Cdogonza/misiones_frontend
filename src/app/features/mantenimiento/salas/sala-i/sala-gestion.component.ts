@@ -10,6 +10,7 @@ import { PdfService } from '../../../../core/services/pdf.service';
 import { Mantenimiento } from '../../../../core/models/mantenimiento.model';
 import { Repuesto } from '../../../../core/models/repuesto.model';
 import { UserProfile } from '../../../../core/models/user.model';
+import { forkJoin, concat } from 'rxjs';
 
 @Component({
     selector: 'app-sala-gestion',
@@ -21,10 +22,15 @@ import { UserProfile } from '../../../../core/models/user.model';
 export class SalaGestionComponent implements OnInit {
     profile: UserProfile = { idusuario: 0, username: '', email: '' };
     mantenimientos: Mantenimiento[] = [];
+    allMantenimientos: Mantenimiento[] = [];
+    expandedBoletas: Set<string> = new Set();
     loading = false;
     searchText = '';
     searchBoletaText = '';
     activeFilter: 'activos' | 'inactivos' = 'activos';
+    selectedMantenimientos: Set<number> = new Set();
+    currentPage = 1;
+    pageSize = 6;
     now: Date = new Date();
     salaName = '';
     
@@ -43,9 +49,19 @@ export class SalaGestionComponent implements OnInit {
     showManualForm = false;
     manualRepuesto: Repuesto = { nombre: '', descripcion: '', costo: 0 };
 
+    // New Budget Screen state
+    isBudgetScreenOpen = false;
+    budgetBoletaId = '';
+    budgetEquipos: any[] = [];
+    budgetTecnicoGlobal = '';
+
     // Finish Modal state
     showFinishModal = false;
     finishDesc = '';
+
+    // Boleta Unification state
+    selectedBoletaEquipos: Set<number> = new Set();
+    boletaSiblingEquipos: Mantenimiento[] = [];
 
     constructor(
         public auth: AuthService,
@@ -85,8 +101,8 @@ export class SalaGestionComponent implements OnInit {
         const isSuperAdmin = this.auth.isSuperAdmin();
         const isJefatura = this.auth.isJefatura();
         
-        // El usuario solo puede entrar si es de esta sala exactamente, o es Jefatura/SuperAdmin
-        const isUserOficina = oficina === this.salaName;
+        // El usuario solo puede entrar si es de esta sala exactamente, o es Jefatura/SuperAdmin (case-insensitive)
+        const isUserOficina = oficina.toLowerCase().trim() === this.salaName.toLowerCase().trim();
 
         if (!isUserOficina && !isJefatura && !isSuperAdmin) {
             alert(`Acceso denegado: Esta pantalla es exclusiva para ${this.salaName}.`);
@@ -116,10 +132,20 @@ export class SalaGestionComponent implements OnInit {
 
     loadData(): void {
         this.loading = true;
+        this.selectedMantenimientos.clear();
         this.mantenimientoService.getAll().subscribe({
             next: (data) => {
-                // FILTRO: Solo equipos asignados a la sala correspondiente
-                this.mantenimientos = data.filter(m => m.ubicacion === this.salaName);
+                this.allMantenimientos = data;
+                // FILTRO: Equipos asignados a la sala correspondiente,
+                // O equipos que pertenezcan a una boleta que tiene al menos un equipo en esta sala
+                const cleanSala = this.salaName.toLowerCase().trim();
+                const roomMantenimientos = data.filter(m => m.ubicacion.toLowerCase().trim() === cleanSala);
+                const roomBoletas = new Set(roomMantenimientos.map(m => m.id_boleta).filter(Boolean));
+
+                this.mantenimientos = data.filter(m => 
+                    m.ubicacion.toLowerCase().trim() === cleanSala ||
+                    (m.id_boleta && roomBoletas.has(m.id_boleta))
+                );
                 this.loading = false;
             },
             error: (err) => {
@@ -127,6 +153,67 @@ export class SalaGestionComponent implements OnInit {
                 this.loading = false;
             }
         });
+    }
+
+    verBoletaIngreso(boletaId: string): void {
+        const equipos = this.allMantenimientos.filter(m => m.id_boleta === boletaId);
+        if (equipos.length > 0) {
+            this.pdfService.generateMantenimientoBoletaPDF(equipos);
+        }
+    }
+
+    toggleBoleta(boletaId?: string): void {
+        if (!boletaId) return;
+        if (this.expandedBoletas.has(boletaId)) {
+            this.expandedBoletas.delete(boletaId);
+        } else {
+            this.expandedBoletas.add(boletaId);
+        }
+    }
+
+    get displayMantenimientos(): any[] {
+        const filtered = this.filteredMantenimientos;
+        const grouped: { [key: string]: Mantenimiento[] } = {};
+        const boletaOrder: string[] = [];
+        
+        filtered.forEach(m => {
+            const key = m.id_boleta || `SINGLE-${m.id_mantenimiento}`;
+            if (!grouped[key]) {
+                grouped[key] = [];
+                boletaOrder.push(key);
+            }
+            grouped[key].push(m);
+        });
+
+        // Paginar las Boletas (Grupos)
+        const totalBoletas = boletaOrder.length;
+        const startIndex = (this.currentPage - 1) * this.pageSize;
+        const pagedBoletaKeys = boletaOrder.slice(startIndex, startIndex + this.pageSize);
+
+        const rows: any[] = [];
+        pagedBoletaKeys.forEach(key => {
+            const items = grouped[key];
+            const isExpanded = this.expandedBoletas.has(key);
+            
+            rows.push({
+                ...items[0],
+                isGroupHeader: true,
+                hasMultiple: items.length > 1,
+                isExpanded: isExpanded,
+                groupCount: items.length
+            });
+
+            if (isExpanded && items.length > 1) {
+                for (let i = 1; i < items.length; i++) {
+                    rows.push({
+                        ...items[i],
+                        isGroupChild: true
+                    });
+                }
+            }
+        });
+
+        return rows;
     }
 
     get filteredMantenimientos(): Mantenimiento[] {
@@ -164,6 +251,120 @@ export class SalaGestionComponent implements OnInit {
     applyFilter(filter?: 'activos' | 'inactivos'): void {
         if (filter) {
             this.activeFilter = filter;
+            this.currentPage = 1;
+            this.selectedMantenimientos.clear();
+        }
+    }
+
+    get totalPages(): number {
+        const filtered = this.filteredMantenimientos;
+        const boletaCount = new Set(filtered.map(m => m.id_boleta || `SINGLE-${m.id_mantenimiento}`)).size;
+        return Math.ceil(boletaCount / this.pageSize);
+    }
+
+    get pages(): number[] {
+        const total = this.totalPages;
+        if (total <= 7) {
+            return Array.from({ length: total }, (_, i) => i + 1);
+        }
+        return Array.from({ length: total }, (_, i) => i + 1);
+    }
+
+    setPage(page: number): void {
+        if (page >= 1 && page <= this.totalPages) {
+            this.currentPage = page;
+        }
+    }
+
+    nextPage(): void {
+        if (this.currentPage < this.totalPages) {
+            this.currentPage++;
+        }
+    }
+
+    prevPage(): void {
+        if (this.currentPage > 1) {
+            this.currentPage--;
+        }
+    }
+
+    toggleSelection(id: number): void {
+        if (this.selectedMantenimientos.has(id)) {
+            this.selectedMantenimientos.delete(id);
+        } else {
+            this.selectedMantenimientos.add(id);
+        }
+    }
+
+    toggleAll(): void {
+        if (this.selectedMantenimientos.size === this.filteredMantenimientos.length) {
+            this.selectedMantenimientos.clear();
+        } else {
+            this.filteredMantenimientos.forEach(m => this.selectedMantenimientos.add(m.id_mantenimiento!));
+        }
+    }
+
+    isAllSelected(): boolean {
+        return this.filteredMantenimientos.length > 0 && 
+               this.selectedMantenimientos.size === this.filteredMantenimientos.length;
+    }
+
+    onBulkEdit(): void {
+        if (this.selectedMantenimientos.size === 0) return;
+        const selectedIds = Array.from(this.selectedMantenimientos);
+        const firstId = selectedIds[0];
+        const firstItem = this.mantenimientos.find(m => m.id_mantenimiento === firstId);
+        if (!firstItem) return;
+
+        this.currentRecord = { ...firstItem };
+        
+        if (this.currentRecord.fecha_entrada) {
+            this.currentRecord.fecha_entrada = this.currentRecord.fecha_entrada.split('T')[0];
+        }
+        if (this.currentRecord.fecha_final && this.currentRecord.fecha_final !== '1000-01-01') {
+            this.currentRecord.fecha_final = this.currentRecord.fecha_final.split('T')[0];
+        }
+
+        this.selectedBoletaEquipos.clear();
+        selectedIds.forEach(id => this.selectedBoletaEquipos.add(id));
+
+        this.boletaSiblingEquipos = this.mantenimientos.filter(
+            m => selectedIds.includes(m.id_mantenimiento!) && m.id_mantenimiento !== firstId
+        );
+
+        this.showModal = true;
+    }
+
+    onBulkFinish(): void {
+        if (this.selectedMantenimientos.size === 0) return;
+        const selectedIds = Array.from(this.selectedMantenimientos);
+        const firstId = selectedIds[0];
+        const firstItem = this.mantenimientos.find(m => m.id_mantenimiento === firstId);
+        if (!firstItem) return;
+
+        this.currentRecord = { ...firstItem };
+        this.finishDesc = firstItem.desc_final || '';
+
+        this.selectedBoletaEquipos.clear();
+        selectedIds.forEach(id => this.selectedBoletaEquipos.add(id));
+
+        this.boletaSiblingEquipos = this.mantenimientos.filter(
+            m => selectedIds.includes(m.id_mantenimiento!) && m.id_mantenimiento !== firstId && m.estado !== 'DEVUELTO'
+        );
+
+        this.showFinishModal = true;
+    }
+
+    onBulkPresupuesto(): void {
+        if (this.selectedMantenimientos.size === 0) return;
+        if (this.selectedMantenimientos.size > 1) {
+            alert('El presupuesto/cotización se debe armar para un equipo individual.');
+            return;
+        }
+        const selectedId = Array.from(this.selectedMantenimientos)[0];
+        const item = this.mantenimientos.find(m => m.id_mantenimiento === selectedId);
+        if (item) {
+            this.onPresupuesto(item);
         }
     }
 
@@ -186,23 +387,154 @@ export class SalaGestionComponent implements OnInit {
             this.currentRecord.fecha_final = this.currentRecord.fecha_final.split('T')[0];
         }
 
+        // Buscar otros equipos de la misma boleta en la sala
+        this.selectedBoletaEquipos.clear();
+        if (item.id_mantenimiento) {
+            this.selectedBoletaEquipos.add(item.id_mantenimiento);
+        }
+        if (item.id_boleta) {
+            this.boletaSiblingEquipos = this.mantenimientos.filter(
+                m => m.id_boleta === item.id_boleta && m.id_mantenimiento !== item.id_mantenimiento
+            );
+        } else {
+            this.boletaSiblingEquipos = [];
+        }
+
         this.showModal = true;
+    }
+
+    toggleSiblingSelection(id: number): void {
+        if (this.selectedBoletaEquipos.has(id)) {
+            this.selectedBoletaEquipos.delete(id);
+        } else {
+            this.selectedBoletaEquipos.add(id);
+        }
     }
 
     saveRecord(): void {
         if (!this.currentRecord.id_mantenimiento) return;
 
+        const recordIdsToUpdate: number[] = Array.from(this.selectedBoletaEquipos);
+        if (recordIdsToUpdate.length === 0) {
+            alert('Por favor, selecciona al menos un equipo al que aplicar el informe.');
+            return;
+        }
+
         this.loading = true;
-        this.mantenimientoService.update(this.currentRecord.id_mantenimiento, this.currentRecord).subscribe({
+        const mainRecord = { ...this.currentRecord };
+
+        const updateRequests = recordIdsToUpdate.map(id => {
+            const originalRecord = this.mantenimientos.find(m => m.id_mantenimiento === id);
+            const dataToUpdate = originalRecord ? {
+                ...originalRecord,
+                desc_final: mainRecord.desc_final,
+                tecnico: mainRecord.tecnico,
+                estado: mainRecord.estado,
+                presupuesto: mainRecord.presupuesto
+            } : mainRecord;
+            return this.mantenimientoService.update(id, dataToUpdate);
+        });
+
+        forkJoin(updateRequests).subscribe({
             next: () => {
                 this.loadData();
                 this.closeModal();
-                alert('Registro actualizado con éxito.');
+                this.loading = false;
+                alert('Registro(s) actualizado(s) con éxito.');
+            },
+            error: (err) => {
+                console.error('Error al actualizar registros:', err);
+                this.loading = false;
+                alert('Ocurrió un error al actualizar el o los registros.');
+            }
+        });
+    }
+
+    saveRecordAndGeneratePDF(): void {
+        if (!this.currentRecord.id_mantenimiento) return;
+
+        const recordIdsToUpdate: number[] = Array.from(this.selectedBoletaEquipos);
+        if (recordIdsToUpdate.length === 0) {
+            alert('Por favor, selecciona al menos un equipo al que aplicar el informe.');
+            return;
+        }
+
+        this.loading = true;
+        const mainRecord = { ...this.currentRecord };
+
+        const updateRequests = recordIdsToUpdate.map(id => {
+            const originalRecord = this.mantenimientos.find(m => m.id_mantenimiento === id);
+            const dataToUpdate = originalRecord ? {
+                ...originalRecord,
+                desc_final: mainRecord.desc_final,
+                tecnico: mainRecord.tecnico,
+                estado: mainRecord.estado,
+                presupuesto: mainRecord.presupuesto
+            } : mainRecord;
+            return this.mantenimientoService.update(id, dataToUpdate);
+        });
+
+        forkJoin(updateRequests).subscribe({
+            next: () => {
+                // Ahora obtenemos los repuestos/presupuesto asociado a CADA equipo seleccionado
+                const repuestosRequests = recordIdsToUpdate.map(id => 
+                    this.mantenimientoService.getRepuestosByMantenimiento(id)
+                );
+
+                forkJoin(repuestosRequests).subscribe({
+                    next: (repuestosList: any[][]) => {
+                        const combinedRepuestos: any[] = [];
+                        repuestosList.forEach(list => {
+                            if (list && list.length > 0) {
+                                combinedRepuestos.push(...list);
+                            }
+                        });
+
+                        const selectedRecords = recordIdsToUpdate.map(id => {
+                            const found = this.mantenimientos.find(m => m.id_mantenimiento === id);
+                            if (found && id === mainRecord.id_mantenimiento) {
+                                return mainRecord;
+                            }
+                            return found ? {
+                                ...found,
+                                desc_final: mainRecord.desc_final,
+                                tecnico: mainRecord.tecnico,
+                                estado: mainRecord.estado,
+                                presupuesto: mainRecord.presupuesto
+                            } : mainRecord;
+                        });
+
+                        this.pdfService.generateInformeTecnicoPDF(
+                            selectedRecords, 
+                            combinedRepuestos, 
+                            mainRecord.tecnico || this.profile.username
+                        );
+                        this.loadData();
+                        this.closeModal();
+                        this.loading = false;
+                        alert('Informe(s) actualizado(s) y PDF unificado generado con éxito.');
+                    },
+                    error: (err) => {
+                        console.error('Error al obtener repuestos:', err);
+                        const selectedRecords = recordIdsToUpdate.map(id => {
+                            return id === mainRecord.id_mantenimiento ? mainRecord : (this.mantenimientos.find(m => m.id_mantenimiento === id) || mainRecord);
+                        });
+                        this.pdfService.generateInformeTecnicoPDF(
+                            selectedRecords, 
+                            [], 
+                            mainRecord.tecnico || this.profile.username
+                        );
+                        this.loadData();
+                        this.closeModal();
+                        this.loading = false;
+                        alert('Informe(s) actualizado(s) y PDF unificado generado (sin repuestos).');
+                    }
+                });
             },
             error: (err) => {
                 console.error('Error al actualizar:', err);
                 this.loading = false;
-                alert('Ocurrió un error al actualizar el registro.');
+                alert('Ocurrió un error al actualizar el o los registros.');
             }
         });
     }
@@ -212,6 +544,20 @@ export class SalaGestionComponent implements OnInit {
     onFinish(item: Mantenimiento): void {
         this.currentRecord = { ...item };
         this.finishDesc = item.desc_final || '';
+        
+        // Buscar otros equipos activos de la misma boleta en la sala para finalizarlos juntos
+        this.selectedBoletaEquipos.clear();
+        if (item.id_mantenimiento) {
+            this.selectedBoletaEquipos.add(item.id_mantenimiento);
+        }
+        if (item.id_boleta) {
+            this.boletaSiblingEquipos = this.mantenimientos.filter(
+                m => m.id_boleta === item.id_boleta && m.id_mantenimiento !== item.id_mantenimiento && m.estado !== 'DEVUELTO'
+            );
+        } else {
+            this.boletaSiblingEquipos = [];
+        }
+        
         this.showFinishModal = true;
     }
 
@@ -219,6 +565,8 @@ export class SalaGestionComponent implements OnInit {
         this.showFinishModal = false;
         this.finishDesc = '';
         this.currentRecord = this.getEmptyRecord();
+        this.boletaSiblingEquipos = [];
+        this.selectedBoletaEquipos.clear();
     }
 
     confirmFinish(): void {
@@ -228,27 +576,43 @@ export class SalaGestionComponent implements OnInit {
             return;
         }
 
-        this.loading = true;
-        const now = new Date().toISOString().split('T')[0]; // Fecha actual YYYY-MM-DD
-        
-        const updateData: Partial<Mantenimiento> = {
-            desc_final: this.finishDesc,
-            fecha_final: now,
-            ubicacion: 'Rec. y Entrega',
-            estado: 'Reparado' 
-        };
+        const recordIdsToUpdate: number[] = Array.from(this.selectedBoletaEquipos);
+        if (recordIdsToUpdate.length === 0) {
+            alert('Por favor, selecciona al menos un equipo para finalizar.');
+            return;
+        }
 
-        this.mantenimientoService.update(this.currentRecord.id_mantenimiento, updateData).subscribe({
+        this.loading = true;
+        const now = new Date().toISOString().split('T')[0];
+
+        const updateRequests = recordIdsToUpdate.map(id => {
+            const originalRecord = this.mantenimientos.find(m => m.id_mantenimiento === id);
+            const dataToUpdate = originalRecord ? {
+                ...originalRecord,
+                desc_final: this.finishDesc,
+                fecha_final: now,
+                ubicacion: 'Rec. y Entrega',
+                estado: 'Reparado'
+            } : {
+                desc_final: this.finishDesc,
+                fecha_final: now,
+                ubicacion: 'Rec. y Entrega',
+                estado: 'Reparado'
+            };
+            return this.mantenimientoService.update(id, dataToUpdate);
+        });
+
+        forkJoin(updateRequests).subscribe({
             next: () => {
                 this.loadData();
                 this.closeFinishModal();
                 this.loading = false;
-                alert('Equipo finalizado y enviado a Rec. y Entrega.');
+                alert('Equipo(s) finalizado(s) y enviado(s) a Rec. y Entrega con éxito.');
             },
             error: (err) => {
-                console.error('Error al finalizar equipo:', err);
+                console.error('Error al finalizar equipo(s):', err);
                 this.loading = false;
-                alert('Error al procesar la finalización del equipo.');
+                alert('Error al procesar la finalización del o los equipos.');
             }
         });
     }
@@ -261,32 +625,191 @@ export class SalaGestionComponent implements OnInit {
     // --- LOGICA DE PRESUPUESTO ---
 
     onPresupuesto(item: Mantenimiento): void {
-        this.currentRecord = { ...item };
-        this.budgetTecnico = item.tecnico || this.profile.username;
-        this.budgetItems = [];
+        this.budgetBoletaId = item.id_boleta || 'Sin Boleta';
+        this.budgetTecnicoGlobal = item.tecnico || this.profile.username || '';
         this.searchRepuestoText = '';
         this.loadRepuestos();
-        
-        // Cargar repuestos ya asociados si los hay
-        if (item.id_mantenimiento) {
-            this.mantenimientoService.getRepuestosByMantenimiento(item.id_mantenimiento).subscribe({
-                next: (items) => {
-                    this.budgetItems = items.map(i => ({
-                        ...i,
-                        costo_unitario: i.costo_unitario // Asegurar que usamos el costo guardado
-                    }));
-                },
-                error: (err) => console.error('Error al cargar repuestos del presupuesto:', err)
-            });
+
+        // Obtener todos los equipos de la misma boleta en la sala
+        let siblingEquipos: Mantenimiento[] = [];
+        if (item.id_boleta) {
+            siblingEquipos = this.allMantenimientos.filter(m => m.id_boleta === item.id_boleta);
+        } else {
+            siblingEquipos = [item];
         }
-        
-        this.showBudgetModal = true;
+
+        // Mapear cada equipo para el estado local de edición
+        this.budgetEquipos = siblingEquipos.map(eq => {
+            const eqStruct: any = {
+                mantenimiento: { ...eq },
+                isSelected: eq.id_mantenimiento === item.id_mantenimiento, // Se selecciona por defecto el que se clickeó
+                budgetItems: [] as any[],
+                searchRepuestoText: '',
+                showManualForm: false,
+                manualRepuesto: { nombre: '', descripcion: '', costo: 0, stock: 1 }
+            };
+
+            if (eq.id_mantenimiento) {
+                this.mantenimientoService.getRepuestosByMantenimiento(eq.id_mantenimiento).subscribe({
+                    next: (items) => {
+                        eqStruct.budgetItems = items.map(i => ({
+                            ...i,
+                            costo_unitario: i.costo_unitario
+                        }));
+                    },
+                    error: (err) => console.error(`Error al cargar repuestos para equipo ${eq.id_mantenimiento}:`, err)
+                });
+            }
+
+            return eqStruct;
+        });
+
+        this.isBudgetScreenOpen = true;
     }
 
+    closeBudgetScreen(): void {
+        this.isBudgetScreenOpen = false;
+        this.budgetEquipos = [];
+        this.budgetBoletaId = '';
+    }
+
+    // Mantener para compatibilidad si hay referencias residuales
     closeBudgetModal(): void {
-        this.showBudgetModal = false;
-        this.budgetItems = [];
-        this.availableRepuestos = [];
+        this.closeBudgetScreen();
+    }
+
+    getFilteredAvailableRepuestosForEq(searchQuery: string): Repuesto[] {
+        if (!searchQuery) return [];
+        const search = searchQuery.toLowerCase();
+        return this.availableRepuestos.filter(r => 
+            r.nombre.toLowerCase().includes(search) || 
+            r.descripcion?.toLowerCase().includes(search)
+        ).slice(0, 5); // Limitar a 5 sugerencias
+    }
+
+    addRepuestoToEquipment(eq: any, repuesto: Repuesto): void {
+        const existing = eq.budgetItems.find((i: any) => i.id_repuesto === repuesto.idrepuestos);
+
+        if (existing) {
+            existing.cantidad++;
+        } else {
+            eq.budgetItems.push({
+                id_repuesto: repuesto.idrepuestos,
+                nombre: repuesto.nombre,
+                descripcion: repuesto.descripcion,
+                cantidad: 1,
+                costo_unitario: repuesto.costo,
+                stock: repuesto.stock
+            });
+        }
+        eq.searchRepuestoText = '';
+    }
+
+    removeRepuestoFromEquipment(eq: any, index: number): void {
+        eq.budgetItems.splice(index, 1);
+    }
+
+    validateEquipmentBudgetQty(eq: any, item: any): void {
+        if (item.cantidad < 1) {
+            item.cantidad = 1;
+        }
+    }
+
+    toggleEquipmentManualForm(eq: any): void {
+        eq.showManualForm = !eq.showManualForm;
+        eq.manualRepuesto = { nombre: '', descripcion: '', costo: 0, stock: 1 };
+    }
+
+    saveEquipmentManualRepuesto(eq: any): void {
+        if (!eq.manualRepuesto.nombre || eq.manualRepuesto.costo <= 0 || (eq.manualRepuesto.stock ?? 0) <= 0) {
+            alert('Por favor, completa el nombre, un costo y stock válidos para el repuesto.');
+            return;
+        }
+
+        this.loading = true;
+        this.repuestosService.create(eq.manualRepuesto).subscribe({
+            next: (newRepuesto) => {
+                const repuestoToAdd: Repuesto = {
+                    ...eq.manualRepuesto,
+                    idrepuestos: newRepuesto.idrepuestos || newRepuesto.id || newRepuesto.insertId
+                };
+                
+                this.addRepuestoToEquipment(eq, repuestoToAdd);
+                this.toggleEquipmentManualForm(eq);
+                this.loading = false;
+                alert('Repuesto creado y añadido al presupuesto del equipo.');
+            },
+            error: (err) => {
+                console.error('Error al crear repuesto manual:', err);
+                this.loading = false;
+                alert('Error al guardar el nuevo repuesto en el catálogo.');
+            }
+        });
+    }
+
+    getEquipmentTotal(eq: any): number {
+        return eq.budgetItems.reduce((acc: number, item: any) => acc + (item.cantidad * item.costo_unitario), 0);
+    }
+
+    getOverallTotal(): number {
+        return this.budgetEquipos
+            .filter(eq => eq.isSelected)
+            .reduce((acc: number, eq: any) => acc + this.getEquipmentTotal(eq), 0);
+    }
+
+    confirmAllBudgets(): void {
+        const selectedEquipos = this.budgetEquipos.filter(eq => eq.isSelected);
+        if (selectedEquipos.length === 0) {
+            alert('Por favor, selecciona al menos un equipo para presupuestar.');
+            return;
+        }
+
+        if (!this.budgetTecnicoGlobal) {
+            alert('Por favor, ingresa el nombre del técnico.');
+            return;
+        }
+
+        this.loading = true;
+
+        const operations: any[] = [];
+        selectedEquipos.forEach(eq => {
+            const eqTotal = this.getEquipmentTotal(eq);
+            const dataToUpdate = {
+                ...eq.mantenimiento,
+                tecnico: this.budgetTecnicoGlobal,
+                presupuesto: eqTotal.toString()
+            };
+
+            // Añadir las operaciones de forma estrictamente secuencial al array
+            operations.push(this.mantenimientoService.update(eq.mantenimiento.id_mantenimiento, dataToUpdate));
+            operations.push(this.mantenimientoService.saveRepuestosMantenimiento(
+                eq.mantenimiento.id_mantenimiento,
+                eq.budgetItems,
+                this.budgetTecnicoGlobal,
+                eqTotal
+            ));
+        });
+
+        // Ejecutar todas las llamadas de base de datos secuencialmente para evitar deadlocks de stock
+        concat(...operations).subscribe({
+            next: () => {
+                // Se emite un evento por cada operación finalizada
+            },
+            error: (err) => {
+                console.error('Error al guardar presupuestos:', err);
+                this.loading = false;
+                alert('Error al guardar los presupuestos.');
+            },
+            complete: () => {
+                // Generar un único PDF unificado con todos los equipos seleccionados de la boleta
+                this.pdfService.generateBoletaPresupuestoPDF(selectedEquipos, this.budgetTecnicoGlobal);
+
+                this.loadData();
+                this.closeBudgetScreen();
+                this.loading = false;
+                alert('Presupuestos confirmados y PDF de boleta unificado generado.');
+            }
+        });
     }
 
     loadRepuestos(): void {
@@ -307,6 +830,14 @@ export class SalaGestionComponent implements OnInit {
 
     addRepuestoToBudget(repuesto: Repuesto): void {
         const existing = this.budgetItems.find(i => i.id_repuesto === repuesto.idrepuestos);
+        const currentQty = existing ? existing.cantidad : 0;
+        const availableStock = repuesto.stock !== undefined ? repuesto.stock : 0;
+
+        if (currentQty + 1 > availableStock) {
+            alert(`Stock insuficiente para ${repuesto.nombre}. Disponible: ${availableStock}`);
+            return;
+        }
+
         if (existing) {
             existing.cantidad++;
         } else {
@@ -315,7 +846,8 @@ export class SalaGestionComponent implements OnInit {
                 nombre: repuesto.nombre,
                 descripcion: repuesto.descripcion,
                 cantidad: 1,
-                costo_unitario: repuesto.costo
+                costo_unitario: repuesto.costo,
+                stock: repuesto.stock
             });
         }
         this.searchRepuestoText = '';
@@ -325,14 +857,24 @@ export class SalaGestionComponent implements OnInit {
         this.budgetItems.splice(index, 1);
     }
 
+    validateBudgetQty(item: any): void {
+        const availableStock = item.stock !== undefined ? item.stock : 0;
+        if (item.cantidad > availableStock) {
+            alert(`Stock insuficiente para ${item.nombre}. Máximo disponible: ${availableStock}`);
+            item.cantidad = availableStock;
+        } else if (item.cantidad < 1) {
+            item.cantidad = 1;
+        }
+    }
+
     toggleManualForm(): void {
         this.showManualForm = !this.showManualForm;
-        this.manualRepuesto = { nombre: '', descripcion: '', costo: 0 };
+        this.manualRepuesto = { nombre: '', descripcion: '', costo: 0, stock: 1 };
     }
 
     saveManualRepuestoToBudget(): void {
-        if (!this.manualRepuesto.nombre || this.manualRepuesto.costo <= 0) {
-            alert('Por favor, completa el nombre y un costo válido para el repuesto.');
+        if (!this.manualRepuesto.nombre || this.manualRepuesto.costo <= 0 || (this.manualRepuesto.stock ?? 0) <= 0) {
+            alert('Por favor, completa el nombre, un costo y stock válidos para el repuesto.');
             return;
         }
 
@@ -404,6 +946,30 @@ export class SalaGestionComponent implements OnInit {
 
     goToRepuestos(): void {
         this.router.navigate(['/repuestos']);
+    }
+
+    generateRoomReport(): void {
+        const activeRecords = this.mantenimientos.filter(m => m.estado !== 'DEVUELTO');
+        if (activeRecords.length === 0) {
+            alert('No hay equipos activos en la sala para generar un reporte.');
+            return;
+        }
+
+        const groupsMap: { [key: string]: Mantenimiento[] } = {};
+        activeRecords.forEach(m => {
+            const unit = (m.procedencia || 'Sin Procedencia').trim();
+            if (!groupsMap[unit]) {
+                groupsMap[unit] = [];
+            }
+            groupsMap[unit].push(m);
+        });
+
+        const groupedData = Object.keys(groupsMap).map(key => ({
+            procedencia: key,
+            equipos: groupsMap[key]
+        }));
+
+        this.pdfService.generateRoomEquipmentsByUnitPDF(this.salaName, groupedData);
     }
 
     logout(): void {

@@ -26,6 +26,7 @@ export class PedidoComponent implements OnInit {
   selectedUnidadDestino: number | null = null;
   fechaInicio: string = '';
   fechaFin: string = '';
+  isReposicion = false;
 
   constructor(
     public cartService: CartService,
@@ -96,7 +97,7 @@ export class PedidoComponent implements OnInit {
   confirmarPedido(): void {
     if (this.cartItems.length === 0) return;
 
-    if (!this.selectedUnidadDestino || !this.fechaInicio || !this.fechaFin) {
+    if (!this.isReposicion && (!this.selectedUnidadDestino || !this.fechaInicio || !this.fechaFin)) {
       alert('Por favor, complete todos los campos obligatorios: Unidad de Destino, Fecha de Inicio y Fecha de Fin.');
       return;
     }
@@ -114,7 +115,7 @@ export class PedidoComponent implements OnInit {
       codigo_unidad_destino: this.selectedUnidadDestino || undefined,
       fecha_inicio: this.fechaInicio || undefined,
       fecha_fin: this.fechaFin || undefined,
-      estado: 'pendiente'
+      estado: this.isReposicion ? 'reposicion' : 'pendiente'
     };
 
     this.dataService.createPedido(this.userId, items, this.observaciones, config).subscribe({

@@ -13,7 +13,7 @@
             
             <div class="nav-divider"></div>
               <p class="nav-hint">Panel de Control</p>
-            @if (auth.isJefatura()) {
+             @if (auth.isJefatura() || auth.isSuperAdmin()) {
             <button class="btn-switch-panel" (click)="goToSelector()">
                 <span class="icon">🔀</span> Cambiar Oficina
             </button>
@@ -396,6 +396,7 @@
                             <option value="SALA IV">SALA IV</option>
                             <option value="SALA V Telef.">SALA V Telef.</option>
                             <option value="SALA V Infca.">SALA V Infca.</option>
+                            <option value="DRONES">DRONES</option>
                             <option value="DEPOSITO">DEPOSITO</option>
                         </select>
                     </div>
@@ -452,8 +453,8 @@
     </div>
 
     <!-- BULK LOCATION MODAL -->
-    <div class="modal-overlay" *ngIf="showBulkLocationModal">
-        <div class="modal-content deliver-modal animate-fade-in">
+    <div class="modal-overlay animate-fade-in" *ngIf="showBulkLocationModal">
+        <div class="form-modal deliver-modal">
             <header class="modal-header">
                 <h3>Cambio de Ubicación Masiva</h3>
                 <button class="close-btn" (click)="showBulkLocationModal = false">×</button>

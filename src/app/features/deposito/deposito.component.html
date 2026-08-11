@@ -10,8 +10,8 @@
         </div>
 
         <nav class="nav-menu">
-            <button class="nav-item active">
-                <span class="icon">📦</span> Inventario
+            <button class="nav-item" [class.active]="activeView === 'componentes'" (click)="switchView('componentes')">
+                <span class="icon">📦</span> Componentes
             </button>
             <button class="nav-item" (click)="onVerPedido()">
                 <span class="icon">🛒</span> Mi Pedido
@@ -34,6 +34,9 @@
             <button class="nav-item" (click)="openUnitsModal()">
                 <span class="icon">🏢</span> Unidades
             </button>
+            <button class="nav-item" [class.active]="activeView === 'equipos'" (click)="switchView('equipos')">
+                <span class="icon">💻</span> Equipos
+            </button>
             @if (orderEditService.isActive) {
             <button class="nav-item edit-session-btn" (click)="onVolverEdicion()">
                 <span class="icon">✏️</span> Volver a la Edición
@@ -41,7 +44,7 @@
             }
             <div class="nav-divider"></div>
             <p class="nav-hint">Panel de Control</p>
-            @if (auth.isJefatura()) {
+            @if (auth.isJefatura() || auth.isSuperAdmin()) {
             <button class="nav-item btn-switch" (click)="goToSelector()">
                 <span class="icon">🔀</span> Cambiar Oficina
             </button>
@@ -90,23 +93,30 @@
                         <span class="icon">👁️</span> Ver todos
                     </button>
                      @if (auth.isAdmin() || auth.isJefatura()) {
-                    <button class="btn-tool btn-new" (click)="onNuevoEquipo()">
-                        <span class="icon">🏷️</span> Nuevo Equipo
-                    </button>
-                    <button class="btn-tool btn-new" (click)="onNuevo()">
-                        <span class="icon">➕</span> Nuevo Componente
-                    </button>
+                        @if (activeView === 'componentes') {
+                        <button class="btn-tool btn-new" (click)="onNuevo()">
+                            <span class="icon">➕</span> Nuevo Componente
+                        </button>
+                        }
+                        @if (activeView === 'equipos') {
+                        <button class="btn-tool btn-new" (click)="onNuevoEquipo()">
+                            <span class="icon">🏷️</span> Nuevo Equipo
+                        </button>
+                        }
                     }
                 </div>
                 <div class="toolbar-search">
-                    <input type="text" [(ngModel)]="searchText" (ngModelChange)="currentPage = 1" (keyup.enter)="onSearch()"
-                        placeholder="Filtrar por componente, serie o equipo..." class="tool-search-input" />
+                    <input type="text" [(ngModel)]="searchText" 
+                        (ngModelChange)="activeView === 'componentes' ? currentPage = 1 : currentEquiposPage = 1" (keyup.enter)="onSearch()"
+                        [placeholder]="activeView === 'componentes' ? 'Filtrar por componente, serie o equipo...' : 'Filtrar por equipo...'" class="tool-search-input" />
                     <button class="btn-search-icon" (click)="onSearch()">🔍</button>
                 </div>
             </div>
 
             @if (showTable) {
             <div class="table-card animate-fade-in">
+                
+                @if (activeView === 'componentes') {
                 <table class="data-table">
                     <thead>
                         <tr>
@@ -178,6 +188,65 @@
                         </button>
                     </div>
                 </div>
+                }
+
+                @if (activeView === 'equipos') {
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Nombre del Equipo</th>
+                            @if (auth.isAdmin() || auth.isJefatura()) {
+                            <th class="actions-col">Acciones</th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @for (e of displayEquipos; track e.codigo_equipo) {
+                        <tr>
+                            <td>{{ e.codigo_equipo }}</td>
+                            <td>{{ e.equipo }}</td>
+                            @if (auth.isAdmin() || auth.isJefatura()) {
+                            <td class="actions-cell">
+                                <button class="btn-action edit" (click)="onEditEquipo(e)" title="Editar">✏️</button>
+                                <button class="btn-action delete" (click)="onDeleteEquipo(e.codigo_equipo)" title="Eliminar">🗑️</button>
+                            </td>
+                            }
+                        </tr>
+                        } @empty {
+                        <tr>
+                            <td colspan="3" class="empty-msg">No se encontraron equipos registrados en el sistema.</td>
+                        </tr>
+                        }
+                    </tbody>
+                </table>
+
+                <!-- PAGINATION CONTROLS FOR EQUIPOS -->
+                <div class="pagination-container">
+                    <div class="pagination-info">
+                        Mostrando página <strong>{{ currentEquiposPage }}</strong> de {{ totalEquiposPages }}
+                    </div>
+                    <div class="pagination-actions">
+                        <button class="btn-page" [disabled]="currentEquiposPage === 1" (click)="prevEquiposPage()">
+                            Anterior
+                        </button>
+                        
+                        <div class="page-numbers">
+                            <button *ngFor="let p of equiposPages" 
+                                    class="btn-number" 
+                                    [class.active]="p === currentEquiposPage"
+                                    (click)="setEquiposPage(p)">
+                                {{ p }}
+                            </button>
+                        </div>
+
+                        <button class="btn-page" [disabled]="currentEquiposPage === totalEquiposPages" (click)="nextEquiposPage()">
+                            Siguiente
+                        </button>
+                    </div>
+                </div>
+                }
+
             </div>
             } @else {
             <div class="empty-state-card animate-fade-in">

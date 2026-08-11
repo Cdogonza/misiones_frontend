@@ -28,23 +28,33 @@ export class MantenimientoService {
         return this.http.get<Mantenimiento>(`${this.API}/${id}`);
     }
 
-    private formatDates(data: any): any {
-        const formatted = { ...data };
-        if (formatted.fecha_entrada && typeof formatted.fecha_entrada === 'string') {
-            formatted.fecha_entrada = formatted.fecha_entrada.split('T')[0];
+    private prepareData(data: any): any {
+        const payload = { ...data };
+        
+        // Eliminar propiedades exclusivas de la UI que causan error en el backend
+        delete payload.isGroupHeader;
+        delete payload.hasMultiple;
+        delete payload.isExpanded;
+        delete payload.groupCount;
+        delete payload.rowSpan; // por las dudas si hay algo mas
+        delete payload.isGroupChild;
+        delete payload.id_mantenimiento;
+
+        if (payload.fecha_entrada && typeof payload.fecha_entrada === 'string') {
+            payload.fecha_entrada = payload.fecha_entrada.split('T')[0];
         }
-        if (formatted.fecha_final && typeof formatted.fecha_final === 'string') {
-            formatted.fecha_final = formatted.fecha_final.split('T')[0];
+        if (payload.fecha_final && typeof payload.fecha_final === 'string') {
+            payload.fecha_final = payload.fecha_final.split('T')[0];
         }
-        return formatted;
+        return payload;
     }
 
     create(data: Mantenimiento): Observable<Mantenimiento> {
-        return this.http.post<Mantenimiento>(this.API, this.formatDates(data));
+        return this.http.post<Mantenimiento>(this.API, this.prepareData(data));
     }
 
     update(id: number, data: Partial<Mantenimiento>): Observable<Mantenimiento> {
-        return this.http.put<Mantenimiento>(`${this.API}/${id}`, this.formatDates(data));
+        return this.http.put<Mantenimiento>(`${this.API}/${id}`, this.prepareData(data));
     }
 
     delete(id: number): Observable<void> {

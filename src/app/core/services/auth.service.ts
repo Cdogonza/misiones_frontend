@@ -149,7 +149,7 @@ export class AuthService {
         if (!token) return null;
         try {
             const payload = JSON.parse(atob(token.split('.')[1]));
-            console.log('[AuthService] JWT payload:', payload); // DEBUG - remove later
+            
             return payload.oficina || null;
         } catch {
             return null;

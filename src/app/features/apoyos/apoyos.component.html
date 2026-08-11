@@ -1,0 +1,192 @@
+<div class="dashboard-container">
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+        <div class="sidebar-header">
+            <img src="logo.png" alt="Logo" class="mini-logo">
+            <div class="header-text">
+                <h2>Apoyos</h2>
+                <p>Gestión de Insumos</p>
+            </div>
+        </div>
+
+        <nav class="nav-menu">
+            <div class="nav-divider"></div>
+            <p class="nav-hint">Panel de Control</p>
+            @if (auth.isJefatura() || auth.isSuperAdmin()) {
+            <button class="nav-item btn-switch" (click)="goToSelector()">
+                <span class="icon">🔀</span> Cambiar Oficina
+            </button>
+            }
+            <button class="btn-logout" (click)="logout()">
+                <span class="icon">⬅</span> Cerrar Sesión
+            </button>
+        </nav>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+        <header class="content-header">
+            <div class="header-left">
+                <button class="btn-back" (click)="goBack()" title="Volver a la oficina">
+                    <span class="icon">⬅</span> Volver
+                </button>
+                <h1>Listado de Apoyos</h1>
+            </div>
+            
+            <div class="user-info" (click)="onProfileClick()">
+                <div class="avatar">{{ profile.username.charAt(0).toUpperCase() }}</div>
+                <div class="details">
+                    <span class="username">{{ profile.username }}</span>
+                    <span class="role">{{ profile.rol || 'Usuario' }}</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- TOOLBAR -->
+        <div class="view-toolbar">
+            <div class="toolbar-search">
+                <span class="btn-search-icon">🔍</span>
+                <input type="text" 
+                       [(ngModel)]="searchText" 
+                       placeholder="Buscar por unidad o motivo..." 
+                       class="tool-search-input">
+            </div>
+
+            <!-- PESTAÑAS DE FILTRADO -->
+            <div class="filter-tabs">
+                <button [class.active]="activeTab === 'PENDIENTES'" (click)="setActiveTab('PENDIENTES')">
+                    Pendientes
+                </button>
+                <button [class.active]="activeTab === 'REALIZADOS'" (click)="setActiveTab('REALIZADOS')">
+                    Realizados
+                </button>
+            </div>
+
+            <div class="toolbar-actions">
+                <button class="btn-tool btn-report" (click)="generateReport()">
+                    <span class="icon">📄</span>
+                    Generar Reporte
+                </button>
+                <button class="btn-tool btn-new" (click)="onNuevo()">
+                    <span class="icon">➕</span>
+                    Nuevo Apoyo
+                </button>
+                <button class="btn-tool" (click)="loadData()">
+                    <span class="icon">🔄</span>
+                    Actualizar
+                </button>
+            </div>
+        </div>
+
+        <!-- TABLE SECTION -->
+        <div class="table-card">
+            <div class="table-responsive">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Fecha Solicitud</th>
+                            <th>Unidad Solicitante</th>
+                            <th>Motivo</th>
+                            <th>Fecha Coordinación</th>
+                            <th>Realizado</th>
+                            <th class="actions-col">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr *ngFor="let item of filteredApoyos">
+                            <td>#{{ item.id_apoyo }}</td>
+                            <td>{{ item.fecha_solicitud | date:'dd/MM/yyyy' }}</td>
+                            <td><strong>{{ item.unidad_solicitante }}</strong></td>
+                            <td>
+                                <div>{{ item.motivo }}</div>
+                                <div *ngIf="item.detalles" style="font-size: 0.85em; color: #e8ff62; margin-top: 4px; border-left: 2px solid #ddd; padding-left: 6px; font-style: italic;">
+                                    <strong>Detalles:</strong> {{ item.detalles }}
+                                </div>
+                            </td>
+                            <td>{{ item.fecha_coordinacion && item.fecha_coordinacion !== '1000-01-01' ? (item.fecha_coordinacion | date:'dd/MM/yyyy') : 'Sin coordinar' }}</td>
+                            <td>
+                                <span class="badge" [attr.data-status]="item.realizado ? 'REALIZADO' : 'PENDIENTE'">
+                                    {{ item.realizado ? 'Realizado' : 'Pendiente' }}
+                                </span>
+                            </td>
+                            <td class="actions-cell">
+                                <button class="btn-action edit" (click)="onEdit(item)" title="Editar">
+                                    ✏️
+                                </button>
+                                <button class="btn-action delete" (click)="onDelete(item.id_apoyo!)" title="Eliminar">
+                                    🗑️
+                                </button>
+                            </td>
+                        </tr>
+
+                        <!-- Empty State Row -->
+                        <tr *ngIf="filteredApoyos.length === 0 && !loading">
+                            <td colspan="7" class="empty-msg">
+                                No se encontraron apoyos.
+                            </td>
+                        </tr>
+
+                        <!-- Loading Row -->
+                        <tr *ngIf="loading">
+                            <td colspan="7">
+                                <div class="loader-container">
+                                    <div class="spinner"></div>
+                                    <p>Cargando datos...</p>
+                                </div>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+
+    <!-- FORM MODAL -->
+    <div class="modal-overlay" *ngIf="showModal">
+        <div class="form-modal animate-fade-in" style="max-width: 500px;">
+            <header class="modal-header">
+                <h3>{{ isEditing ? 'Editar Solicitud de Apoyo' : 'Nueva Solicitud de Apoyo' }}</h3>
+                <button class="close-btn" (click)="closeModal()">×</button>
+            </header>
+            
+            <div class="modal-body">
+                <form class="record-form">
+                    <div class="form-group">
+                        <label>Unidad Solicitante*</label>
+                        <input type="text" [(ngModel)]="currentApoyo.unidad_solicitante" name="unidad_solicitante" placeholder="Ej: Regimiento 4" class="styled-input">
+                    </div>
+                    <div class="form-group">
+                        <label>Fecha de Solicitud*</label>
+                        <input type="date" [(ngModel)]="currentApoyo.fecha_solicitud" name="fecha_solicitud" class="styled-input">
+                    </div>
+                    <div class="form-group">
+                        <label>Motivo*</label>
+                        <textarea [(ngModel)]="currentApoyo.motivo" name="motivo" rows="3" placeholder="Motivo de la solicitud..." class="styled-input"></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label>Detalles (Opcional)</label>
+                        <textarea [(ngModel)]="currentApoyo.detalles" name="detalles" rows="3" placeholder="Detalles adicionales sobre el apoyo..." class="styled-input"></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label>Fecha de Coordinación (Opcional)</label>
+                        <input type="date" [(ngModel)]="currentApoyo.fecha_coordinacion" name="fecha_coordinacion" class="styled-input">
+                    </div>
+                    <div class="form-group checkbox-group">
+                        <label class="styled-checkbox-label">
+                            <input type="checkbox" [(ngModel)]="currentApoyo.realizado" name="realizado">
+                            <span class="checkbox-text">Realizado</span>
+                        </label>
+                    </div>
+                </form>
+            </div>
+
+            <footer class="modal-footer">
+                <button class="btn-cancel" (click)="closeModal()" [disabled]="loading">Cancelar</button>
+                <button class="btn-confirm" (click)="saveApoyo()" [disabled]="loading">
+                    {{ loading ? 'Guardando...' : (isEditing ? 'Actualizar' : 'Crear Apoyo') }}
+                </button>
+            </footer>
+        </div>
+    </div>
+</div>
