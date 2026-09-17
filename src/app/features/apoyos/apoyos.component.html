@@ -152,9 +152,26 @@
             
             <div class="modal-body">
                 <form class="record-form">
-                    <div class="form-group">
+                    <div class="form-group autocomplete-container" style="position: relative;">
                         <label>Unidad Solicitante*</label>
-                        <input type="text" [(ngModel)]="currentApoyo.unidad_solicitante" name="unidad_solicitante" placeholder="Ej: Regimiento 4" class="styled-input">
+                        <input type="text" 
+                               [(ngModel)]="currentApoyo.unidad_solicitante" 
+                               name="unidad_solicitante" 
+                               placeholder="Ej: Regimiento 4" 
+                               class="styled-input"
+                               (focus)="showUnidadSuggestions = true"
+                               (blur)="onUnidadBlur()"
+                               autocomplete="off">
+                        
+                        <!-- Suggestions Dropdown -->
+                        <ul class="suggestions-list" *ngIf="showUnidadSuggestions && getFilteredUnidades().length > 0">
+                            <li *ngFor="let u of getFilteredUnidades()" (click)="selectUnidad(u)">
+                                <div class="suggestion-info">
+                                    <span class="u-name">{{ u.nombre_de_la_unidad }}</span>
+                                    <span class="u-code">Código: {{ u.unidad }}</span>
+                                </div>
+                            </li>
+                        </ul>
                     </div>
                     <div class="form-group">
                         <label>Fecha de Solicitud*</label>

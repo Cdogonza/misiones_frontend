@@ -5,8 +5,10 @@ import { Router } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
 import { ApoyosService } from '../../core/services/apoyos.service';
 import { PdfService } from '../../core/services/pdf.service';
+import { DataService } from '../../core/services/data.service';
 import { Apoyo } from '../../core/models/apoyo.model';
 import { UserProfile } from '../../core/models/user.model';
+import { Unidad } from '../../core/models/data.model';
 
 @Component({
   selector: 'app-apoyos',
@@ -21,6 +23,10 @@ export class ApoyosComponent implements OnInit {
   loading = false;
   searchText = '';
   activeTab: 'PENDIENTES' | 'REALIZADOS' = 'PENDIENTES';
+
+  // Unidades Autocomplete state
+  unidades: Unidad[] = [];
+  showUnidadSuggestions = false;
 
   setActiveTab(tab: 'PENDIENTES' | 'REALIZADOS'): void {
     this.activeTab = tab;
@@ -46,6 +52,7 @@ export class ApoyosComponent implements OnInit {
     public auth: AuthService,
     private apoyosService: ApoyosService,
     private pdfService: PdfService,
+    private dataService: DataService,
     private router: Router,
     private location: Location
   ) { }
@@ -53,6 +60,33 @@ export class ApoyosComponent implements OnInit {
   ngOnInit(): void {
     this.loadProfile();
     this.loadData();
+    this.loadUnidades();
+  }
+
+  loadUnidades(): void {
+    this.dataService.getUnidades().subscribe({
+      next: (data) => this.unidades = data,
+      error: (err) => console.error('Error al cargar unidades:', err)
+    });
+  }
+
+  getFilteredUnidades(): Unidad[] {
+    const query = this.currentApoyo.unidad_solicitante || '';
+    if (!query || query.length < 1) return [];
+    const lowerQuery = query.toLowerCase();
+    return this.unidades.filter(u => 
+      (u.nombre_de_la_unidad && u.nombre_de_la_unidad.toLowerCase().includes(lowerQuery)) ||
+      (u.unidad && u.unidad.toLowerCase().includes(lowerQuery))
+    ).slice(0, 5);
+  }
+
+  selectUnidad(unidad: Unidad): void {
+    this.currentApoyo.unidad_solicitante = unidad.nombre_de_la_unidad;
+    this.showUnidadSuggestions = false;
+  }
+
+  onUnidadBlur(): void {
+    setTimeout(() => this.showUnidadSuggestions = false, 200);
   }
 
   loadProfile(): void {
