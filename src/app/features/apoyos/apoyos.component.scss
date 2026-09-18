@@ -714,30 +714,50 @@ $glass-border: rgba(255, 255, 255, 0.15);
 
 .suggestions-list {
     position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
     width: 100%;
-    z-index: 100;
-    background: #111e3f;
-    border: 1px solid rgba(255, 255, 255, 0.15);
+    z-index: 1000;
+    background: #0e2254;
+    border: 1px solid rgba(245, 197, 24, 0.35);
     border-radius: 8px;
-    max-height: 200px;
+    max-height: 190px;
     overflow-y: auto;
     list-style: none;
     padding: 0;
     margin: 4px 0 0 0;
-    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6);
+
+    &::-webkit-scrollbar {
+        width: 6px;
+    }
+
+    &::-webkit-scrollbar-track {
+        background: rgba(0, 0, 0, 0.2);
+    }
+
+    &::-webkit-scrollbar-thumb {
+        background: rgba(245, 197, 24, 0.4);
+        border-radius: 3px;
+
+        &:hover {
+            background: rgba(245, 197, 24, 0.7);
+        }
+    }
 
     li {
-        padding: 10px 12px;
+        padding: 10px 14px;
         cursor: pointer;
-        border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-        transition: background 0.2s;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        transition: all 0.2s;
 
         &:last-child {
             border-bottom: none;
         }
 
         &:hover {
-            background: rgba(255, 255, 255, 0.05);
+            background: rgba(245, 197, 24, 0.15);
         }
 
         .suggestion-info {
@@ -753,7 +773,7 @@ $glass-border: rgba(255, 255, 255, 0.15);
 
             .u-code {
                 font-size: 0.75rem;
-                color: rgba(255, 255, 255, 0.6);
+                color: rgba(255, 255, 255, 0.65);
             }
         }
     }

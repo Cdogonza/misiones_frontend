@@ -26,6 +26,7 @@ export class ApoyosComponent implements OnInit {
 
   // Unidades Autocomplete state
   unidades: Unidad[] = [];
+  filteredUnidades: Unidad[] = [];
   showUnidadSuggestions = false;
 
   setActiveTab(tab: 'PENDIENTES' | 'REALIZADOS'): void {
@@ -65,28 +66,42 @@ export class ApoyosComponent implements OnInit {
 
   loadUnidades(): void {
     this.dataService.getUnidades().subscribe({
-      next: (data) => this.unidades = data,
+      next: (data) => {
+        this.unidades = data || [];
+      },
       error: (err) => console.error('Error al cargar unidades:', err)
     });
   }
 
-  getFilteredUnidades(): Unidad[] {
-    const query = this.currentApoyo.unidad_solicitante || '';
-    if (!query || query.length < 1) return [];
-    const lowerQuery = query.toLowerCase();
-    return this.unidades.filter(u => 
-      (u.nombre_de_la_unidad && u.nombre_de_la_unidad.toLowerCase().includes(lowerQuery)) ||
-      (u.unidad && u.unidad.toLowerCase().includes(lowerQuery))
-    ).slice(0, 5);
+  onUnidadInput(): void {
+    const query = (this.currentApoyo.unidad_solicitante || '').toLowerCase().trim();
+    if (!query) {
+      this.filteredUnidades = this.unidades.slice(0, 8);
+    } else {
+      this.filteredUnidades = this.unidades.filter(u => 
+        (u.nombre_de_la_unidad && u.nombre_de_la_unidad.toLowerCase().includes(query)) ||
+        (u.unidad && u.unidad.toLowerCase().includes(query))
+      ).slice(0, 8);
+    }
+    this.showUnidadSuggestions = this.filteredUnidades.length > 0;
+  }
+
+  onUnidadFocus(): void {
+    if (this.unidades.length === 0) {
+      this.loadUnidades();
+    }
+    this.onUnidadInput();
   }
 
   selectUnidad(unidad: Unidad): void {
-    this.currentApoyo.unidad_solicitante = unidad.nombre_de_la_unidad;
+    this.currentApoyo.unidad_solicitante = unidad.nombre_de_la_unidad || unidad.unidad;
     this.showUnidadSuggestions = false;
   }
 
   onUnidadBlur(): void {
-    setTimeout(() => this.showUnidadSuggestions = false, 200);
+    setTimeout(() => {
+      this.showUnidadSuggestions = false;
+    }, 250);
   }
 
   loadProfile(): void {
