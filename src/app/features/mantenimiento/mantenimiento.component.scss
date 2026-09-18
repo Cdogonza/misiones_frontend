@@ -428,16 +428,47 @@ $glass-border: rgba(255, 255, 255, 0.15);
     box-shadow: 0 15px 35px rgba(0, 0, 0, 0.3);
     animation: fadeIn 0.4s ease both;
     overflow: hidden;
+    display: flex;
+    flex-direction: column;
 }
 
 .table-responsive {
     overflow-x: auto;
+    overflow-y: auto;
+    max-height: 55vh;
+    padding-right: 4px;
+
+    &::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+    }
+
+    &::-webkit-scrollbar-track {
+        background: rgba(0, 0, 0, 0.2);
+        border-radius: 4px;
+    }
+
+    &::-webkit-scrollbar-thumb {
+        background: rgba($accent, 0.4);
+        border-radius: 4px;
+
+        &:hover {
+            background: rgba($accent, 0.7);
+        }
+    }
 }
 
 .data-table {
     width: 100%;
     border-collapse: collapse;
     text-align: left;
+
+    thead {
+        position: sticky;
+        top: 0;
+        z-index: 5;
+        background: #0d2258;
+    }
 
     th {
         padding: 16px;
@@ -448,6 +479,7 @@ $glass-border: rgba(255, 255, 255, 0.15);
         text-transform: uppercase;
         letter-spacing: 0.5px;
         white-space: nowrap;
+        background: #0d2258;
     }
 
     td {
@@ -563,9 +595,10 @@ $glass-border: rgba(255, 255, 255, 0.15);
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 20px 24px;
-    border-top: 1px solid rgba(255, 255, 255, 0.05);
-    background: rgba(0, 0, 0, 0.1);
+    padding: 16px 24px;
+    margin: 16px -24px -24px -24px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(0, 0, 0, 0.15);
 
     .pagination-info {
         font-size: 0.9rem;
