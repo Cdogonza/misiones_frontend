@@ -97,7 +97,7 @@ export class PdfService {
     doc.text(`Desde ${fInit} hasta ${fEnd}`, 60, startY + 29);
 
     // Tabla de Elementos
-    const tableData = items.map(item => [
+    const tableData = (items || []).map(item => [
       item.cantidad,
       item.componente || item.nombre,
       item.serie || '-',
@@ -109,31 +109,71 @@ export class PdfService {
       head: [['Cantidad', 'Componente / Material', 'Serie', 'Equipo / Origen']],
       body: tableData,
       theme: 'grid',
-      headStyles: { fillColor: [26, 58, 143], textColor: [255, 255, 255] },
-      styles: { fontSize: 9, cellPadding: 4 }
+      headStyles: { fillColor: [26, 58, 143], textColor: [255, 255, 255], fontStyle: 'bold' },
+      styles: { fontSize: 9, cellPadding: 4 },
+      margin: { top: 20, bottom: 25, left: 15, right: 15 },
+      pageBreak: 'auto'
     });
 
+    const pageHeight = doc.internal.pageSize.height;
+    let currentY = (doc as any).lastAutoTable.finalY + 10;
+
     // Observaciones
-    const finalY = (doc as any).lastAutoTable.finalY + 15;
     if (observations) {
       doc.setFont('helvetica', 'bold');
-      doc.text(type === 'entrega' ? 'Observaciones de Entrega:' : 'Observaciones de Recepción:', 15, finalY);
+      doc.setFontSize(10);
+      const obsTitle = type === 'entrega' ? 'Observaciones de Entrega:' : 'Observaciones de Recepción:';
+      const splitObs = doc.splitTextToSize(observations, 180);
+      const obsBlockHeight = 8 + (splitObs.length * 5);
+
+      // Si no entran las observaciones antes del margen inferior, crear nueva página
+      if (currentY + obsBlockHeight > pageHeight - 20) {
+        doc.addPage();
+        currentY = 25;
+      }
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.setTextColor(0);
+      doc.text(obsTitle, 15, currentY);
+
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9);
-      const splitObs = doc.splitTextToSize(observations, 180);
-      doc.text(splitObs, 15, finalY + 7);
+      doc.text(splitObs, 15, currentY + 6);
+
+      currentY += obsBlockHeight + 5;
     }
 
-    // Firmas
-    const pageHeight = doc.internal.pageSize.height;
-    doc.setFontSize(10);
-    doc.line(30, pageHeight - 40, 80, pageHeight - 40);
-    doc.text('Firma Entrega', 55, pageHeight - 35, { align: 'center' });
-    doc.text(giverName, 55, pageHeight - 30, { align: 'center' });
+    // Firmas: Salen ÚNICAMENTE en la última página
+    // Si no queda espacio suficiente (al menos 40mm) para las firmas, crear nueva página
+    if (currentY + 40 > pageHeight - 15) {
+      doc.addPage();
+      currentY = 25;
+    }
 
-    doc.line(130, pageHeight - 40, 180, pageHeight - 40);
-    doc.text('Firma Recepción', 155, pageHeight - 35, { align: 'center' });
-    doc.text(receiverName, 155, pageHeight - 30, { align: 'center' });
+    const signaturesY = Math.max(currentY + 15, pageHeight - 40);
+
+    doc.setFontSize(10);
+    doc.setTextColor(0);
+    doc.setFont('helvetica', 'normal');
+
+    doc.line(30, signaturesY, 80, signaturesY);
+    doc.text('Firma Entrega', 55, signaturesY + 5, { align: 'center' });
+    doc.text(giverName, 55, signaturesY + 10, { align: 'center' });
+
+    doc.line(130, signaturesY, 180, signaturesY);
+    doc.text('Firma Recepción', 155, signaturesY + 5, { align: 'center' });
+    doc.text(receiverName, 155, signaturesY + 10, { align: 'center' });
+
+    // Numeración de páginas en el pie
+    const totalPages = doc.getNumberOfPages();
+    for (let i = 1; i <= totalPages; i++) {
+      doc.setPage(i);
+      doc.setFontSize(8);
+      doc.setTextColor(130);
+      doc.setFont('helvetica', 'normal');
+      doc.text(`Página ${i} de ${totalPages}`, doc.internal.pageSize.width / 2, pageHeight - 8, { align: 'center' });
+    }
 
     // Guardar
     const fileName = type === 'entrega' ? `Boleta_Entrega_${pedido.idpedido}.pdf` : `Boleta_Recepcion_${pedido.idpedido}.pdf`;
