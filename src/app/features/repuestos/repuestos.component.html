@@ -83,7 +83,7 @@
                             <td>#{{ item.idrepuestos }}</td>
                             <td><strong>{{ item.nombre }}</strong></td>
                             <td>{{ item.descripcion }}</td>
-                            <td>{{ item.costo | currency:'USD' }}</td>
+                            <td>{{ item.moneda || '$U' }} {{ item.costo }}</td>
                             <td>{{ item.stock !== undefined ? item.stock : 0 }}</td>
                             <td class="actions-cell">
                                 <button class="btn-action edit" (click)="onEdit(item)" title="Editar">
@@ -136,7 +136,14 @@
                         <textarea [(ngModel)]="currentRepuesto.descripcion" name="descripcion" rows="3" placeholder="Detalles técnicos..."></textarea>
                     </div>
                     <div class="form-group">
-                        <label>Costo (USD)</label>
+                        <label>Moneda*</label>
+                        <select [(ngModel)]="currentRepuesto.moneda" name="moneda" class="styled-input" style="width: 100%; padding: 10px; border-radius: 8px; background: rgba(255,255,255,0.05); color: #fff; border: 1px solid rgba(255,255,255,0.1);">
+                            <option value="$U" style="background: #101c3d; color: #fff;">Pesos Uruguayos ($U)</option>
+                            <option value="U$S" style="background: #101c3d; color: #fff;">Dólares (U$S)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Costo</label>
                         <input type="number" [(ngModel)]="currentRepuesto.costo" name="costo" placeholder="0.00">
                     </div>
                     <div class="form-group">

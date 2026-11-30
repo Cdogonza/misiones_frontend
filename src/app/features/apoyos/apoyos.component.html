@@ -5,18 +5,16 @@
             <img src="logo.png" alt="Logo" class="mini-logo">
             <div class="header-text">
                 <h2>Apoyos</h2>
-                <p>Gestión de Insumos</p>
+                <p>Gestión de Insumos y Equipos</p>
             </div>
         </div>
 
         <nav class="nav-menu">
             <div class="nav-divider"></div>
             <p class="nav-hint">Panel de Control</p>
-            @if (auth.isJefatura() || auth.isSuperAdmin()) {
-            <button class="nav-item btn-switch" (click)="goToSelector()">
+            <button *ngIf="auth.isJefatura() || auth.isSuperAdmin()" class="nav-item btn-switch" (click)="goToSelector()">
                 <span class="icon">🔀</span> Cambiar Oficina
             </button>
-            }
             <button class="btn-logout" (click)="logout()">
                 <span class="icon">⬅</span> Cerrar Sesión
             </button>
@@ -30,7 +28,7 @@
                 <button class="btn-back" (click)="goBack()" title="Volver a la oficina">
                     <span class="icon">⬅</span> Volver
                 </button>
-                <h1>Listado de Apoyos</h1>
+                <h1>{{ tipoSeccion === 'GENERAL' ? 'Listado de Apoyos Técnicos' : 'Listado de Apoyos Equipos' }}</h1>
             </div>
             
             <div class="user-info" (click)="onProfileClick()">
@@ -42,13 +40,23 @@
             </div>
         </header>
 
+        <!-- SELECTOR DE SUB-SECCIÓN: GENERALES vs EQUIPOS -->
+        <div class="section-selector-container">
+            <button class="btn-section" [class.active]="tipoSeccion === 'GENERAL'" (click)="setTipoSeccion('GENERAL')">
+                <span class="sec-icon">📦</span> Apoyos Técnicos
+            </button>
+            <button class="btn-section" [class.active]="tipoSeccion === 'EQUIPOS'" (click)="setTipoSeccion('EQUIPOS')">
+                <span class="sec-icon">📻</span> Apoyos Equipos
+            </button>
+        </div>
+
         <!-- TOOLBAR -->
         <div class="view-toolbar">
             <div class="toolbar-search">
                 <span class="btn-search-icon">🔍</span>
                 <input type="text" 
                        [(ngModel)]="searchText" 
-                       placeholder="Buscar por unidad o motivo..." 
+                       [placeholder]="tipoSeccion === 'GENERAL' ? 'Buscar por unidad o motivo...' : 'Buscar por unidad, equipos o observaciones...'" 
                        class="tool-search-input">
             </div>
 
@@ -58,7 +66,7 @@
                     Pendientes
                 </button>
                 <button [class.active]="activeTab === 'REALIZADOS'" (click)="setActiveTab('REALIZADOS')">
-                    Realizados
+                    {{ tipoSeccion === 'GENERAL' ? 'Realizados' : 'Devueltos' }}
                 </button>
             </div>
 
@@ -67,19 +75,19 @@
                     <span class="icon">📄</span>
                     Generar Reporte
                 </button>
-                <button class="btn-tool btn-new" (click)="onNuevo()">
+                <button class="btn-tool btn-new" (click)="tipoSeccion === 'GENERAL' ? onNuevo() : onNuevoEquipo()">
                     <span class="icon">➕</span>
-                    Nuevo Apoyo
+                    {{ tipoSeccion === 'GENERAL' ? 'Nuevo Apoyo Técnico' : 'Nuevo Apoyo Equipo' }}
                 </button>
-                <button class="btn-tool" (click)="loadData()">
+                <button class="btn-tool" (click)="refreshAllData()">
                     <span class="icon">🔄</span>
                     Actualizar
                 </button>
             </div>
         </div>
 
-        <!-- TABLE SECTION -->
-        <div class="table-card">
+        <!-- TABLA DE APOYOS GENERALES -->
+        <div class="table-card" *ngIf="tipoSeccion === 'GENERAL'">
             <div class="table-responsive">
                 <table class="data-table">
                     <thead>
@@ -123,7 +131,7 @@
                         <!-- Empty State Row -->
                         <tr *ngIf="filteredApoyos.length === 0 && !loading">
                             <td colspan="7" class="empty-msg">
-                                No se encontraron apoyos.
+                                No se encontraron apoyos técnicos.
                             </td>
                         </tr>
 
@@ -140,13 +148,95 @@
                 </table>
             </div>
         </div>
+
+        <!-- TABLA DE APOYOS EQUIPOS -->
+        <div class="table-card" *ngIf="tipoSeccion === 'EQUIPOS'">
+            <div class="table-responsive">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Unidad Solicitante</th>
+                            <th>Equipos Solicitados</th>
+                            <th>Fecha Inicio</th>
+                            <th>Fecha Fin</th>
+                            <th>Estado</th>
+                            <th class="actions-col">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr *ngFor="let item of filteredApoyosEquipos">
+                            <td>#{{ item.id_apoyo_equipo }}</td>
+                            <td><strong>{{ item.unidad }}</strong></td>
+                            <td>
+                                <div class="equipos-list-cell">
+                                    <ng-container *ngIf="item.items && item.items.length > 0; else fallbackItem">
+                                        <div *ngFor="let it of item.items" class="equipo-item-pill">
+                                            <span class="qty-tag">{{ it.cantidad }}x</span>
+                                            <span class="item-name">{{ it.equipo }}</span>
+                                            <span *ngIf="it.descripcion" class="item-desc">({{ it.descripcion }})</span>
+                                        </div>
+                                    </ng-container>
+                                    <ng-template #fallbackItem>
+                                        <div class="equipo-item-pill">
+                                            <span class="qty-tag">{{ item.cantidad || 1 }}x</span>
+                                            <span class="item-name">{{ item.equipo || 'N/A' }}</span>
+                                            <span *ngIf="item.descripcion" class="item-desc">({{ item.descripcion }})</span>
+                                        </div>
+                                    </ng-template>
+
+                                    <div *ngIf="item.observacion" style="font-size: 0.82em; color: #c084fc; margin-top: 4px; border-left: 2px solid #a855f7; padding-left: 6px; font-style: italic;">
+                                        <strong>Obs:</strong> {{ item.observacion }}
+                                    </div>
+                                </div>
+                            </td>
+                            <td>{{ item.fecha_inicio | date:'dd/MM/yyyy' }}</td>
+                            <td>{{ item.fecha_fin | date:'dd/MM/yyyy' }}</td>
+                            <td>
+                                <span class="badge status-badge-clickable" 
+                                      [attr.data-status]="item.estado ? item.estado.toUpperCase() : 'PENDIENTE'"
+                                      (click)="abrirModalCambiarEstado(item)"
+                                      title="Haz clic para cambiar el estado">
+                                    {{ item.estado | uppercase }}
+                                </span>
+                            </td>
+                            <td class="actions-cell">
+                                <button class="btn-action edit" (click)="onEditEquipo(item)" title="Editar">
+                                    ✏️
+                                </button>
+                                <button class="btn-action delete" (click)="onDeleteEquipo(item.id_apoyo_equipo!)" title="Eliminar">
+                                    🗑️
+                                </button>
+                            </td>
+                        </tr>
+
+                        <!-- Empty State Row -->
+                        <tr *ngIf="filteredApoyosEquipos.length === 0 && !loading">
+                            <td colspan="7" class="empty-msg">
+                                No se encontraron apoyos con equipos.
+                            </td>
+                        </tr>
+
+                        <!-- Loading Row -->
+                        <tr *ngIf="loading">
+                            <td colspan="7">
+                                <div class="loader-container">
+                                    <div class="spinner"></div>
+                                    <p>Cargando datos de equipos...</p>
+                                </div>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
     </main>
 
-    <!-- FORM MODAL -->
+    <!-- FORM MODAL - APOYOS GENERALES -->
     <div class="modal-overlay" *ngIf="showModal">
         <div class="form-modal animate-fade-in" style="max-width: 500px;">
             <header class="modal-header">
-                <h3>{{ isEditing ? 'Editar Solicitud de Apoyo' : 'Nueva Solicitud de Apoyo' }}</h3>
+                <h3>{{ isEditing ? 'Editar Solicitud de Apoyo Técnico' : 'Nueva Solicitud de Apoyo Técnico' }}</h3>
                 <button class="close-btn" (click)="closeModal()">×</button>
             </header>
             
@@ -204,6 +294,222 @@
                 <button class="btn-confirm" (click)="saveApoyo()" [disabled]="loading">
                     {{ loading ? 'Guardando...' : (isEditing ? 'Actualizar' : 'Crear Apoyo') }}
                 </button>
+            </footer>
+        </div>
+    </div>
+
+    <!-- FORM MODAL - APOYOS EQUIPOS -->
+    <div class="modal-overlay" *ngIf="showModalEquipo">
+        <div class="form-modal animate-fade-in" style="max-width: 650px;">
+            <header class="modal-header">
+                <h3>{{ isEditingEquipo ? 'Editar Apoyo de Equipos' : 'Nuevo Apoyo de Equipos' }}</h3>
+                <button class="close-btn" (click)="closeModalEquipo()">×</button>
+            </header>
+            
+            <div class="modal-body">
+                <form class="record-form">
+                    <div class="form-group autocomplete-container">
+                        <label>Unidad Solicitante*</label>
+                        <input type="text" 
+                               [(ngModel)]="currentApoyoEquipo.unidad" 
+                               name="unidad_equipo" 
+                               placeholder="Escriba o seleccione una unidad..." 
+                               class="styled-input"
+                               (input)="onUnidadEquipoInput()"
+                               (focus)="onUnidadEquipoFocus()"
+                               (blur)="onUnidadBlur()"
+                               autocomplete="off">
+                        
+                        <!-- Suggestions Dropdown -->
+                        <ul class="suggestions-list" *ngIf="showUnidadSuggestions && filteredUnidades.length > 0">
+                            <li *ngFor="let u of filteredUnidades" (mousedown)="selectUnidadEquipo(u)">
+                                <div class="suggestion-info">
+                                    <span class="u-name">{{ u.nombre_de_la_unidad }}</span>
+                                    <span class="u-code" *ngIf="u.unidad">Código: {{ u.unidad }}</span>
+                                </div>
+                            </li>
+                        </ul>
+                    </div>
+
+                    <!-- DYNAMIC EQUIPOS ITEMS SECTION -->
+                    <div class="items-section-container">
+                        <div class="items-header">
+                            <label>Equipos Incluidos en el Pedido*</label>
+                            <button type="button" class="btn-add-item" (click)="addItemEquipo()">
+                                ➕ Agregar otro equipo
+                            </button>
+                        </div>
+
+                        <div *ngFor="let it of currentApoyoEquipo.items; let i = index" class="item-row-card">
+                            <div class="form-row">
+                                <div class="form-group" style="flex: 2;">
+                                    <label>Equipo / Material #{{ i + 1 }}*</label>
+                                    <input type="text" [(ngModel)]="it.equipo" [name]="'item_equipo_' + i" placeholder="Ej: Handys VHF, Radios HF, Generador..." class="styled-input">
+                                </div>
+                                <div class="form-group" style="flex: 1;">
+                                    <label>Cantidad*</label>
+                                    <input type="number" min="1" [(ngModel)]="it.cantidad" [name]="'item_cant_' + i" class="styled-input">
+                                </div>
+                            </div>
+                            <div class="form-row" style="align-items: center;">
+                                <div class="form-group" style="flex: 1;">
+                                    <label>Descripción / Detalle del Equipo</label>
+                                    <input type="text" [(ngModel)]="it.descripcion" [name]="'item_desc_' + i" placeholder="Ej: Con cargador múltiple, baterías extra..." class="styled-input">
+                                </div>
+                                <button type="button" class="btn-remove-item" *ngIf="currentApoyoEquipo.items.length > 1" (click)="removeItemEquipo(i)" title="Quitar equipo">
+                                    🗑️ Quitar
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Fecha de Inicio*</label>
+                            <input type="date" [(ngModel)]="currentApoyoEquipo.fecha_inicio" name="fecha_inicio" class="styled-input">
+                        </div>
+                        <div class="form-group">
+                            <label>Fecha Fin / Devolución*</label>
+                            <input type="date" [(ngModel)]="currentApoyoEquipo.fecha_fin" name="fecha_fin" class="styled-input">
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Estado del Pedido*</label>
+                        <select [(ngModel)]="currentApoyoEquipo.estado" name="estado" class="styled-input" style="background: rgba(0,0,0,0.4); color: #fff;">
+                            <option value="pendiente">Pendiente</option>
+                            <option value="preparado">Preparado</option>
+                            <option value="entregado">Entregado</option>
+                            <option value="devuelto">Devuelto (Pasa a Realizados)</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Observaciones Generales / Novedades</label>
+                        <textarea [(ngModel)]="currentApoyoEquipo.observacion" name="observacion_equipo" rows="2" placeholder="Novedades del préstamo o devolución..." class="styled-input"></textarea>
+                    </div>
+                </form>
+            </div>
+
+            <footer class="modal-footer">
+                <button class="btn-cancel" (click)="closeModalEquipo()" [disabled]="loading">Cancelar</button>
+                <button class="btn-confirm" (click)="saveApoyoEquipo()" [disabled]="loading">
+                    {{ loading ? 'Guardando...' : (isEditingEquipo ? 'Actualizar Apoyo Equipo' : 'Crear Apoyo Equipo') }}
+                </button>
+            </footer>
+        </div>
+    </div>
+
+    <!-- SUBMODAL - REGISTRO DE NOVEDAD AL CAMBIAR A DEVUELTO -->
+    <div class="modal-overlay" *ngIf="showNovedadModal">
+        <div class="form-modal animate-fade-in" style="max-width: 480px; border-color: #a855f7;">
+            <header class="modal-header" style="background: rgba(168, 85, 247, 0.15);">
+                <h3 style="color: #c084fc;">
+                    <span>↩️</span> Novedad en Devolución
+                </h3>
+                <button class="close-btn" (click)="cancelarDevolucionModal()">×</button>
+            </header>
+            
+            <div class="modal-body">
+                <p style="color: rgba(255, 255, 255, 0.9); font-size: 0.95rem; margin-top: 0;">
+                    El pedido de la unidad <strong>"{{ pendingEquipoDevuelto?.unidad }}"</strong> pasará a estado <strong>DEVUELTO</strong> (Sección Realizados).
+                </p>
+                
+                <div style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 10px; margin-bottom: 16px;">
+                    <div style="font-size: 0.82rem; color: #f5c518; font-weight: 700; margin-bottom: 6px;">Equipos devueltos:</div>
+                    <div *ngFor="let it of pendingEquipoDevuelto?.items" style="font-size: 0.85rem; color: rgba(255,255,255,0.85);">
+                        • <strong>{{ it.cantidad }}x {{ it.equipo }}</strong> <span *ngIf="it.descripcion" style="font-size: 0.8em; color: rgba(255,255,255,0.6);">({{ it.descripcion }})</span>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label style="color: #c084fc;">¿Ocurrió alguna novedad con la devolución?</label>
+                    <textarea [(ngModel)]="novedadTexto" 
+                              name="novedadTexto" 
+                              rows="3" 
+                              placeholder="Ej: Entregado sin cables, 1 handy con rajadura, o devolución en perfecto estado..." 
+                              class="styled-input"
+                              autofocus></textarea>
+                </div>
+            </div>
+
+            <footer class="modal-footer">
+                <button class="btn-cancel" (click)="cancelarDevolucionModal()" [disabled]="loading">Cancelar</button>
+                <button class="btn-confirm" style="background: linear-gradient(to right, #a855f7, #7e22ce); color: #fff;" (click)="confirmarDevolucionModal()" [disabled]="loading">
+                    Confirmar Devolución
+                </button>
+            </footer>
+        </div>
+    </div>
+
+    <!-- MODAL CENTRADO DE CAMBIO DE ESTADO -->
+    <div class="modal-overlay" *ngIf="showCambiarEstadoModal">
+        <div class="form-modal animate-fade-in" style="max-width: 520px;">
+            <header class="modal-header">
+                <h3>
+                    <span>🏷️</span> Cambiar Estado del Pedido #{{ targetEquipoEstado?.id_apoyo_equipo }}
+                </h3>
+                <button class="close-btn" (click)="cerrarModalCambiarEstado()">×</button>
+            </header>
+            
+            <div class="modal-body">
+                <p style="color: rgba(255, 255, 255, 0.85); font-size: 0.95rem; margin-top: 0; margin-bottom: 20px;">
+                    Seleccione el nuevo estado para el apoyo de la unidad <strong>"{{ targetEquipoEstado?.unidad }}"</strong>:
+                </p>
+
+                <div class="status-grid-options">
+                    <button type="button" 
+                            class="status-card-option" 
+                            [class.active]="targetEquipoEstado?.estado === 'pendiente'"
+                            (click)="seleccionarNuevoEstado('pendiente')">
+                        <div class="status-card-header">
+                            <span class="status-dot pendiente"></span>
+                            <span class="status-title">PENDIENTE</span>
+                            <span class="status-active-tag" *ngIf="targetEquipoEstado?.estado === 'pendiente'">✓ Actual</span>
+                        </div>
+                        <p class="status-desc">Solicitud registrada en espera de preparación.</p>
+                    </button>
+
+                    <button type="button" 
+                            class="status-card-option" 
+                            [class.active]="targetEquipoEstado?.estado === 'preparado'"
+                            (click)="seleccionarNuevoEstado('preparado')">
+                        <div class="status-card-header">
+                            <span class="status-dot preparado"></span>
+                            <span class="status-title">PREPARADO</span>
+                            <span class="status-active-tag" *ngIf="targetEquipoEstado?.estado === 'preparado'">✓ Actual</span>
+                        </div>
+                        <p class="status-desc">Equipo listo y empaquetado para ser entregado.</p>
+                    </button>
+
+                    <button type="button" 
+                            class="status-card-option" 
+                            [class.active]="targetEquipoEstado?.estado === 'entregado'"
+                            (click)="seleccionarNuevoEstado('entregado')">
+                        <div class="status-card-header">
+                            <span class="status-dot entregado"></span>
+                            <span class="status-title">ENTREGADO</span>
+                            <span class="status-active-tag" *ngIf="targetEquipoEstado?.estado === 'entregado'">✓ Actual</span>
+                        </div>
+                        <p class="status-desc">Equipo entregado y en uso por la unidad.</p>
+                    </button>
+
+                    <button type="button" 
+                            class="status-card-option" 
+                            [class.active]="targetEquipoEstado?.estado === 'devuelto'"
+                            (click)="seleccionarNuevoEstado('devuelto')">
+                        <div class="status-card-header">
+                            <span class="status-dot devuelto"></span>
+                            <span class="status-title">DEVUELTO</span>
+                            <span class="status-active-tag" *ngIf="targetEquipoEstado?.estado === 'devuelto'">✓ Actual</span>
+                        </div>
+                        <p class="status-desc">Equipo retornado. Pasa a la pestaña Realizados.</p>
+                    </button>
+                </div>
+            </div>
+
+            <footer class="modal-footer">
+                <button class="btn-cancel" (click)="cerrarModalCambiarEstado()">Cancelar</button>
             </footer>
         </div>
     </div>

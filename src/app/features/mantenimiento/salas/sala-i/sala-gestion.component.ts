@@ -10,6 +10,7 @@ import { PdfService } from '../../../../core/services/pdf.service';
 import { Mantenimiento } from '../../../../core/models/mantenimiento.model';
 import { Repuesto } from '../../../../core/models/repuesto.model';
 import { UserProfile } from '../../../../core/models/user.model';
+import { Unidad } from '../../../../core/models/data.model';
 import { forkJoin, concat } from 'rxjs';
 
 @Component({
@@ -27,6 +28,10 @@ export class SalaGestionComponent implements OnInit {
     loading = false;
     searchText = '';
     searchBoletaText = '';
+    searchUnidadText = '';
+    searchUnidadSuggestions: Unidad[] = [];
+    showSearchUnidadSuggestions = false;
+    unidades: Unidad[] = [];
     activeFilter: 'activos' | 'inactivos' = 'activos';
     selectedMantenimientos: Set<number> = new Set();
     currentPage = 1;
@@ -47,7 +52,7 @@ export class SalaGestionComponent implements OnInit {
 
     // Manual Repuesto state
     showManualForm = false;
-    manualRepuesto: Repuesto = { nombre: '', descripcion: '', costo: 0 };
+    manualRepuesto: Repuesto = { nombre: '', descripcion: '', costo: 0, stock: 1, moneda: '$U' };
 
     // New Budget Screen state
     isBudgetScreenOpen = false;
@@ -77,6 +82,7 @@ export class SalaGestionComponent implements OnInit {
         this.salaName = this.route.snapshot.data['sala'] || 'SALA I';
         this.loadProfileAndCheckAccess();
         this.loadData();
+        this.loadUnidades();
     }
 
     loadProfileAndCheckAccess(): void {
@@ -113,6 +119,7 @@ export class SalaGestionComponent implements OnInit {
     getEmptyRecord(): Mantenimiento {
         return {
             fecha_entrada: '',
+            cantidad: 1,
             equipo: '',
             marca: '',
             nro_serie: '',
@@ -120,6 +127,7 @@ export class SalaGestionComponent implements OnInit {
             entrega: '',
             recibe: '',
             tel_contacto: '',
+            correo_electronico: '',
             calidad: '',
             ubicacion: this.salaName || 'SALA I',
             estado: 'Pendiente',
@@ -244,8 +252,61 @@ export class SalaGestionComponent implements OnInit {
                 m.id_boleta?.toLowerCase().includes(searchBoleta)
             );
         }
+
+        // 4. Filtrar por unidad
+        if (this.searchUnidadText) {
+            const searchUnidad = this.searchUnidadText.toLowerCase().trim();
+            result = result.filter(m => 
+                m.procedencia && m.procedencia.toLowerCase().includes(searchUnidad)
+            );
+        }
         
         return result;
+    }
+
+    loadUnidades(): void {
+        this.dataService.getUnidades().subscribe({
+            next: (data) => {
+                this.unidades = data;
+            },
+            error: (err) => console.error('Error al cargar unidades en sala:', err)
+        });
+    }
+
+    onSearchUnidadInput(): void {
+        this.currentPage = 1;
+        const val = this.searchUnidadText?.toLowerCase().trim() || '';
+        if (val.length < 1) {
+            this.searchUnidadSuggestions = [];
+            this.showSearchUnidadSuggestions = false;
+            return;
+        }
+
+        this.searchUnidadSuggestions = this.unidades.filter(u =>
+            u.nombre_de_la_unidad?.toLowerCase().includes(val) ||
+            u.unidad?.toLowerCase().includes(val)
+        ).slice(0, 10);
+
+        this.showSearchUnidadSuggestions = this.searchUnidadSuggestions.length > 0;
+    }
+
+    onSearchUnidadBlur(): void {
+        setTimeout(() => {
+            this.showSearchUnidadSuggestions = false;
+        }, 200);
+    }
+
+    selectSearchUnidad(u: Unidad): void {
+        this.searchUnidadText = u.nombre_de_la_unidad || u.unidad;
+        this.showSearchUnidadSuggestions = false;
+        this.currentPage = 1;
+    }
+
+    clearSearchUnidad(): void {
+        this.searchUnidadText = '';
+        this.searchUnidadSuggestions = [];
+        this.showSearchUnidadSuggestions = false;
+        this.currentPage = 1;
     }
 
     applyFilter(filter?: 'activos' | 'inactivos'): void {
@@ -646,7 +707,7 @@ export class SalaGestionComponent implements OnInit {
                 budgetItems: [] as any[],
                 searchRepuestoText: '',
                 showManualForm: false,
-                manualRepuesto: { nombre: '', descripcion: '', costo: 0, stock: 1 }
+                manualRepuesto: { nombre: '', descripcion: '', costo: 0, stock: 1, moneda: '$U' }
             };
 
             if (eq.id_mantenimiento) {
@@ -654,7 +715,8 @@ export class SalaGestionComponent implements OnInit {
                     next: (items) => {
                         eqStruct.budgetItems = items.map(i => ({
                             ...i,
-                            costo_unitario: i.costo_unitario
+                            costo_unitario: i.costo_unitario,
+                            moneda: i.moneda && ['$U', 'U$S'].includes(i.moneda) ? i.moneda : '$U'
                         }));
                     },
                     error: (err) => console.error(`Error al cargar repuestos para equipo ${eq.id_mantenimiento}:`, err)
@@ -699,6 +761,7 @@ export class SalaGestionComponent implements OnInit {
                 descripcion: repuesto.descripcion,
                 cantidad: 1,
                 costo_unitario: repuesto.costo,
+                moneda: repuesto.moneda && ['$U', 'U$S'].includes(repuesto.moneda) ? repuesto.moneda : '$U',
                 stock: repuesto.stock
             });
         }
@@ -717,7 +780,7 @@ export class SalaGestionComponent implements OnInit {
 
     toggleEquipmentManualForm(eq: any): void {
         eq.showManualForm = !eq.showManualForm;
-        eq.manualRepuesto = { nombre: '', descripcion: '', costo: 0, stock: 1 };
+        eq.manualRepuesto = { nombre: '', descripcion: '', costo: 0, stock: 1, moneda: '$U' };
     }
 
     saveEquipmentManualRepuesto(eq: any): void {
@@ -747,14 +810,60 @@ export class SalaGestionComponent implements OnInit {
         });
     }
 
+    getEquipmentTotals(eq: any): { UYU: number; USD: number } {
+        let uyu = 0;
+        let usd = 0;
+        if (eq && eq.budgetItems) {
+            for (const item of eq.budgetItems) {
+                const itemTotal = (item.cantidad || 1) * (item.costo_unitario || 0);
+                if (item.moneda === 'U$S') {
+                    usd += itemTotal;
+                } else {
+                    uyu += itemTotal;
+                }
+            }
+        }
+        return { UYU: uyu, USD: usd };
+    }
+
+    getEquipmentTotalFormatted(eq: any): string {
+        const totals = this.getEquipmentTotals(eq);
+        const parts: string[] = [];
+        if (totals.UYU > 0 || totals.USD === 0) {
+            parts.push(`$U ${totals.UYU.toLocaleString()}`);
+        }
+        if (totals.USD > 0) {
+            parts.push(`U$S ${totals.USD.toLocaleString()}`);
+        }
+        return parts.join(' + ');
+    }
+
     getEquipmentTotal(eq: any): number {
         return eq.budgetItems.reduce((acc: number, item: any) => acc + (item.cantidad * item.costo_unitario), 0);
     }
 
-    getOverallTotal(): number {
-        return this.budgetEquipos
+    getOverallTotalFormatted(): string {
+        let uyu = 0;
+        let usd = 0;
+        this.budgetEquipos
             .filter(eq => eq.isSelected)
-            .reduce((acc: number, eq: any) => acc + this.getEquipmentTotal(eq), 0);
+            .forEach(eq => {
+                const totals = this.getEquipmentTotals(eq);
+                uyu += totals.UYU;
+                usd += totals.USD;
+            });
+        const parts: string[] = [];
+        if (uyu > 0 || usd === 0) {
+            parts.push(`$U ${uyu.toLocaleString()}`);
+        }
+        if (usd > 0) {
+            parts.push(`U$S ${usd.toLocaleString()}`);
+        }
+        return parts.join(' + ');
+    }
+
+    getOverallTotal(): string {
+        return this.getOverallTotalFormatted();
     }
 
     confirmAllBudgets(): void {
@@ -773,11 +882,11 @@ export class SalaGestionComponent implements OnInit {
 
         const operations: any[] = [];
         selectedEquipos.forEach(eq => {
-            const eqTotal = this.getEquipmentTotal(eq);
+            const formattedTotal = this.getEquipmentTotalFormatted(eq);
             const dataToUpdate = {
                 ...eq.mantenimiento,
                 tecnico: this.budgetTecnicoGlobal,
-                presupuesto: eqTotal.toString()
+                presupuesto: formattedTotal
             };
 
             // Añadir las operaciones de forma estrictamente secuencial al array
@@ -786,7 +895,7 @@ export class SalaGestionComponent implements OnInit {
                 eq.mantenimiento.id_mantenimiento,
                 eq.budgetItems,
                 this.budgetTecnicoGlobal,
-                eqTotal
+                this.getEquipmentTotal(eq)
             ));
         });
 
@@ -847,6 +956,7 @@ export class SalaGestionComponent implements OnInit {
                 descripcion: repuesto.descripcion,
                 cantidad: 1,
                 costo_unitario: repuesto.costo,
+                moneda: repuesto.moneda && ['$U', 'U$S'].includes(repuesto.moneda) ? repuesto.moneda : '$U',
                 stock: repuesto.stock
             });
         }
@@ -869,7 +979,7 @@ export class SalaGestionComponent implements OnInit {
 
     toggleManualForm(): void {
         this.showManualForm = !this.showManualForm;
-        this.manualRepuesto = { nombre: '', descripcion: '', costo: 0, stock: 1 };
+        this.manualRepuesto = { nombre: '', descripcion: '', costo: 0, stock: 1, moneda: '$U' };
     }
 
     saveManualRepuestoToBudget(): void {

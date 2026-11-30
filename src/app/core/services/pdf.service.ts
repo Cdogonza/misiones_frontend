@@ -274,10 +274,17 @@ export class PdfService {
     doc.setFont('helvetica', 'normal');
     doc.text(String(firstRecord.tel_contacto || 'N/A'), 60, startY + 29);
 
+    if (firstRecord.correo_electronico) {
+      doc.setFont('helvetica', 'bold');
+      doc.text('Correo:', 115, startY + 29);
+      doc.setFont('helvetica', 'normal');
+      doc.text(String(firstRecord.correo_electronico), 135, startY + 29);
+    }
+
     // Tabla de Equipos
     const tableData = records.map(item => [
       item.id_mantenimiento || 'N/A',
-      item.equipo || 'N/A',
+      (item.cantidad && item.cantidad > 1) ? `${item.equipo || 'N/A'} (x${item.cantidad})` : (item.equipo || 'N/A'),
       item.marca || '-',
       item.nro_serie || '-',
       item.desc_inicial || '-'
@@ -392,6 +399,29 @@ export class PdfService {
     doc.save(fileName);
   }
 
+  private formatMultiCurrencyTotal(items: any[]): string {
+    let uyu = 0;
+    let usd = 0;
+    if (Array.isArray(items)) {
+      for (const item of items) {
+        const subtotal = ((item.cantidad || 1) * (item.costo_unitario || 0));
+        if (item.moneda === 'U$S') {
+          usd += subtotal;
+        } else {
+          uyu += subtotal;
+        }
+      }
+    }
+    const parts: string[] = [];
+    if (uyu > 0 || usd === 0) {
+      parts.push(`$U ${uyu.toLocaleString()}`);
+    }
+    if (usd > 0) {
+      parts.push(`U$S ${usd.toLocaleString()}`);
+    }
+    return parts.join(' | ');
+  }
+
   generatePresupuestoPDF(mantenimiento: any, items: any[], tecnico: string): void {
     const doc = new jsPDF();
     const dateStr = new Date().toLocaleDateString();
@@ -414,13 +444,26 @@ export class PdfService {
     doc.text('Equipo:', 15, startY + 15);
     doc.text('Marca/Modelo:', 15, startY + 22);
     doc.text('Nro. Serie:', 15, startY + 29);
+
+    doc.text('Unidad:', 105, startY + 15);
+    if (mantenimiento.id_boleta) {
+      doc.text('Nro. Boleta:', 105, startY + 22);
+    }
     doc.text('Técnico:', 105, startY + 29);
     
     doc.setFont('helvetica', 'normal');
-    doc.text(mantenimiento.equipo || 'N/A', 60, startY + 15);
-    doc.text(mantenimiento.marca || '-', 60, startY + 22);
-    doc.text(mantenimiento.nro_serie || '-', 60, startY + 29);
-    doc.text(tecnico, 125, startY + 29);
+    const eqNombre = (mantenimiento.cantidad && mantenimiento.cantidad > 1) 
+      ? `${mantenimiento.equipo || 'N/A'} (x${mantenimiento.cantidad})`
+      : (mantenimiento.equipo || 'N/A');
+    doc.text(eqNombre, 50, startY + 15);
+    doc.text(mantenimiento.marca || '-', 50, startY + 22);
+    doc.text(mantenimiento.nro_serie || '-', 50, startY + 29);
+
+    doc.text(mantenimiento.procedencia || 'N/A', 130, startY + 15);
+    if (mantenimiento.id_boleta) {
+      doc.text(mantenimiento.id_boleta, 130, startY + 22);
+    }
+    doc.text(tecnico || 'N/A', 130, startY + 29);
 
     // Trabajo a Realizar / Detalles del Diagnóstico
     const repairTitleY = startY + 38;
@@ -450,15 +493,18 @@ export class PdfService {
     const tableStartY = repairTitleY + 12 + descHeight;
 
     // Tabla de Repuestos
-    const tableData = items.map(item => [
-      item.nombre,
-      item.descripcion || '-',
-      item.cantidad || 1,
-      `U$S ${item.costo_unitario?.toLocaleString()}`,
-      `U$S ${((item.cantidad || 1) * (item.costo_unitario || 0)).toLocaleString()}`
-    ]);
+    const tableData = items.map(item => {
+      const mon = item.moneda || '$U';
+      return [
+        item.nombre,
+        item.descripcion || '-',
+        item.cantidad || 1,
+        `${mon} ${item.costo_unitario?.toLocaleString()}`,
+        `${mon} ${((item.cantidad || 1) * (item.costo_unitario || 0)).toLocaleString()}`
+      ];
+    });
 
-    const total = items.reduce((acc, item) => acc + ((item.cantidad || 1) * (item.costo_unitario || 0)), 0);
+    const totalStr = this.formatMultiCurrencyTotal(items);
 
     autoTable(doc, {
       startY: tableStartY,
@@ -478,7 +524,7 @@ export class PdfService {
     
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(12);
-    doc.text(`TOTAL PRESUPUESTO: U$S ${total.toLocaleString()}`, 195, finalY, { align: 'right' });
+    doc.text(`TOTAL PRESUPUESTO: ${totalStr}`, 195, finalY, { align: 'right' });
 
     // Firmas
     const pageHeight = doc.internal.pageSize.height;
@@ -603,15 +649,18 @@ export class PdfService {
       doc.text('2. DETALLE DE PRESUPUESTO Y REPUESTOS UTILIZADOS', 15, currentY);
       doc.line(15, currentY + 2, 195, currentY + 2);
 
-      const tableData = repuestos.map(item => [
-        item.nombre,
-        item.descripcion || '-',
-        item.cantidad || 1,
-        `U$S ${item.costo_unitario?.toLocaleString()}`,
-        `U$S ${((item.cantidad || 1) * (item.costo_unitario || 0)).toLocaleString()}`
-      ]);
+      const tableData = repuestos.map(item => {
+        const mon = item.moneda || '$U';
+        return [
+          item.nombre,
+          item.descripcion || '-',
+          item.cantidad || 1,
+          `${mon} ${item.costo_unitario?.toLocaleString()}`,
+          `${mon} ${((item.cantidad || 1) * (item.costo_unitario || 0)).toLocaleString()}`
+        ];
+      });
 
-      const total = repuestos.reduce((acc, item) => acc + ((item.cantidad || 1) * (item.costo_unitario || 0)), 0);
+      const totalStr = this.formatMultiCurrencyTotal(repuestos);
 
       autoTable(doc, {
         startY: currentY + 5,
@@ -630,7 +679,7 @@ export class PdfService {
       currentY = (doc as any).lastAutoTable.finalY + 8;
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(10);
-      doc.text(`Total Presupuestado: U$S ${total.toLocaleString()}`, 195, currentY, { align: 'right' });
+      doc.text(`Total Presupuestado: ${totalStr}`, 195, currentY, { align: 'right' });
       currentY += 12;
     } else {
       const presupuestosList = records
@@ -973,6 +1022,94 @@ export class PdfService {
     doc.save(fileName);
   }
 
+  generateApoyosEquiposReportPDF(apoyosEquipos: any[], isPending = false): void {
+    const doc = new jsPDF();
+    const dateStr = this.formatDate(new Date());
+    
+    const title = isPending ? 'REPORTE DE APOYOS EQUIPOS PENDIENTES' : 'REPORTE DE APOYOS EQUIPOS DEVUELTOS';
+    let currentY = this.addInstitutionalHeader(doc, title);
+    
+    doc.setFontSize(9);
+    doc.setTextColor(100);
+    doc.text(`Fecha de Emisión: ${dateStr}`, 190, 10, { align: 'right' });
+
+    const countsByUnit: { [key: string]: number } = {};
+    apoyosEquipos.forEach(a => {
+      const unit = a.unidad || 'Sin Especificar';
+      countsByUnit[unit] = (countsByUnit[unit] || 0) + 1;
+    });
+
+    const summaryData = Object.keys(countsByUnit).map(unit => [
+      unit,
+      countsByUnit[unit]
+    ]);
+
+    doc.setFontSize(12);
+    doc.setTextColor(26, 58, 143);
+    doc.setFont('helvetica', 'bold');
+    doc.text('RESUMEN DE APOYOS EQUIPOS POR UNIDAD', 15, currentY + 5);
+    doc.line(15, currentY + 7, 195, currentY + 7);
+
+    autoTable(doc, {
+      startY: currentY + 10,
+      head: [['Unidad Solicitante', 'Cantidad de Solicitudes']],
+      body: summaryData,
+      theme: 'grid',
+      headStyles: { fillColor: [26, 58, 143], textColor: [255, 255, 255] },
+      styles: { fontSize: 9, cellPadding: 4 },
+      columnStyles: {
+        0: { cellWidth: 120 },
+        1: { cellWidth: 60, halign: 'center' }
+      }
+    });
+
+    currentY = (doc as any).lastAutoTable.finalY + 15;
+
+    doc.setFontSize(12);
+    doc.setTextColor(26, 58, 143);
+    doc.setFont('helvetica', 'bold');
+    const detailsTitle = isPending ? 'DETALLE DE APOYOS EQUIPOS PENDIENTES' : 'DETALLE DE APOYOS EQUIPOS DEVUELTOS';
+    doc.text(detailsTitle, 15, currentY);
+    doc.line(15, currentY + 2, 195, currentY + 2);
+
+    const detailData = apoyosEquipos.map(a => {
+      const equiposStr = (a.items || [])
+        .map((i: any) => `• ${i.cantidad}x ${i.equipo}${i.descripcion ? ' (' + i.descripcion + ')' : ''}`)
+        .join('\n') || (a.equipo ? `${a.cantidad || 1}x ${a.equipo}` : '-');
+
+      return [
+        `#${a.id_apoyo_equipo || a.id}`,
+        a.unidad || '',
+        equiposStr,
+        this.formatDate(a.fecha_inicio),
+        this.formatDate(a.fecha_fin),
+        a.estado ? a.estado.toUpperCase() : 'PENDIENTE',
+        a.observacion || '-'
+      ];
+    });
+
+    autoTable(doc, {
+      startY: currentY + 6,
+      head: [['ID', 'Unidad', 'Equipos Solicitados', 'F. Inicio', 'F. Fin', 'Estado', 'Observaciones']],
+      body: detailData,
+      theme: 'grid',
+      headStyles: { fillColor: [26, 58, 143], textColor: [255, 255, 255] },
+      styles: { fontSize: 8, cellPadding: 3, valign: 'middle' },
+      columnStyles: {
+        0: { cellWidth: 12, halign: 'center' },
+        1: { cellWidth: 32 },
+        2: { cellWidth: 50 },
+        3: { cellWidth: 20, halign: 'center' },
+        4: { cellWidth: 20, halign: 'center' },
+        5: { cellWidth: 20, halign: 'center' },
+        6: { cellWidth: 32 }
+      }
+    });
+
+    const fileName = isPending ? 'Reporte_Apoyos_Equipos_Pendientes.pdf' : 'Reporte_Apoyos_Equipos_Devueltos.pdf';
+    doc.save(fileName);
+  }
+
   generateBoletaPresupuestoPDF(equipos: any[], tecnico: string): void {
     const doc = new jsPDF();
     const dateStr = new Date().toLocaleDateString();
@@ -985,8 +1122,10 @@ export class PdfService {
     doc.text(`Fecha: ${dateStr}`, 190, 10, { align: 'right' });
     
     const boletaId = equipos[0]?.mantenimiento?.id_boleta || 'Sin Boleta';
+    const procedenciaGlobal = equipos[0]?.mantenimiento?.procedencia || 'N/A';
     doc.text(`Boleta Nro: ${boletaId}`, 190, 15, { align: 'right' });
-    doc.text(`Técnico: ${tecnico}`, 190, 20, { align: 'right' });
+    doc.text(`Unidad: ${procedenciaGlobal}`, 190, 20, { align: 'right' });
+    doc.text(`Técnico: ${tecnico}`, 190, 25, { align: 'right' });
 
     let grandTotal = 0;
 
@@ -1011,13 +1150,17 @@ export class PdfService {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(11);
       doc.setTextColor(26, 58, 143); // color azul
-      doc.text(`EQUIPO #${mant.id_mantenimiento}: ${mant.equipo || 'N/A'}`, 15, currentY + 5);
+      const eqTitle = `EQUIPO #${mant.id_mantenimiento}: ${mant.equipo || 'N/A'}${mant.cantidad && mant.cantidad > 1 ? ` (x${mant.cantidad})` : ''}`;
+      doc.text(eqTitle, 15, currentY + 5);
       
       doc.setFontSize(10);
+      doc.text(`Estado: ${mant.estado || 'Pendiente'}`, 195, currentY + 5, { align: 'right' });
+
+      doc.setFont('helvetica', 'normal');
       doc.setTextColor(0);
       doc.text(`Marca/Modelo: ${mant.marca || '-'}`, 15, currentY + 12);
-      doc.text(`Nro. Serie: ${mant.nro_serie || '-'}`, 90, currentY + 12);
-      doc.text(`Estado: ${mant.estado || 'Pendiente'}`, 150, currentY + 12);
+      doc.text(`Nro. Serie: ${mant.nro_serie || '-'}`, 80, currentY + 12);
+      doc.text(`Unidad: ${mant.procedencia || procedenciaGlobal}`, 140, currentY + 12);
 
       // Detalles / Observaciones
       let repairText = '';
@@ -1039,16 +1182,18 @@ export class PdfService {
       currentY = currentY + 22 + descHeight;
 
       // Repuestos de este equipo
-      const tableData = items.map((item: any) => [
-        item.nombre,
-        item.descripcion || '-',
-        item.cantidad || 1,
-        `U$S ${item.costo_unitario?.toLocaleString()}`,
-        `U$S ${((item.cantidad || 1) * (item.costo_unitario || 0)).toLocaleString()}`
-      ]);
+      const tableData = items.map((item: any) => {
+        const mon = item.moneda || '$U';
+        return [
+          item.nombre,
+          item.descripcion || '-',
+          item.cantidad || 1,
+          `${mon} ${item.costo_unitario?.toLocaleString()}`,
+          `${mon} ${((item.cantidad || 1) * (item.costo_unitario || 0)).toLocaleString()}`
+        ];
+      });
 
-      const eqTotal = items.reduce((acc: number, item: any) => acc + ((item.cantidad || 1) * (item.costo_unitario || 0)), 0);
-      grandTotal += eqTotal;
+      const eqTotalStr = this.formatMultiCurrencyTotal(items);
 
       if (items.length > 0) {
         autoTable(doc, {
@@ -1075,7 +1220,7 @@ export class PdfService {
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(10);
-      doc.text(`Subtotal Equipo #${mant.id_mantenimiento}: U$S ${eqTotal.toLocaleString()}`, 195, currentY, { align: 'right' });
+      doc.text(`Subtotal Equipo #${mant.id_mantenimiento}: ${eqTotalStr}`, 195, currentY, { align: 'right' });
       currentY += 8;
     });
 
@@ -1087,11 +1232,15 @@ export class PdfService {
       currentY += 10;
     }
 
+    // Calcular grandTotal desglosado para todos los repuestos de todos los equipos seleccionados
+    const allItems = equipos.flatMap(e => e.budgetItems || []);
+    const grandTotalStr = this.formatMultiCurrencyTotal(allItems);
+
     // Caja de total (Sin fondo)
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(12);
     doc.setTextColor(0);
-    doc.text(`COSTO TOTAL DEL PRESUPUESTO: U$S ${grandTotal.toLocaleString()}`, 15, currentY + 8);
+    doc.text(`COSTO TOTAL DEL PRESUPUESTO: ${grandTotalStr}`, 15, currentY + 8);
 
     // Firmas
     const pageHeight = doc.internal.pageSize.height;

@@ -24,6 +24,8 @@ export class DepositoComponent implements OnInit {
   components: Componente[] = [];
   depositoBaseUnit: Unidad | null = null;
   searchText = '';
+  selectedEquipoFilter = '';
+  selectedComponenteFilter = '';
   showTable = false;
   
   // Paginación
@@ -206,10 +208,110 @@ export class DepositoComponent implements OnInit {
     });
   }
 
+  get availableEquipos(): string[] {
+    const set = new Set<string>();
+    for (const c of this.components) {
+      if (c.equipo && c.equipo.trim()) {
+        set.add(c.equipo.trim());
+      }
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }
+
+  get availableComponentesForSelectedEquipo(): string[] {
+    if (!this.selectedEquipoFilter) return [];
+    const eqLower = this.selectedEquipoFilter.trim().toLowerCase();
+    const set = new Set<string>();
+    for (const c of this.components) {
+      if (c.equipo?.trim().toLowerCase() === eqLower && c.componente && c.componente.trim()) {
+        set.add(c.componente.trim());
+      }
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }
+
+  getComponentCountForEquipo(equipoName: string): number {
+    const eqLower = equipoName.trim().toLowerCase();
+    return this.components.filter(c => c.equipo?.trim().toLowerCase() === eqLower).length;
+  }
+
+  getComponentCountInEquipo(compName: string): number {
+    if (!this.selectedEquipoFilter) return 0;
+    const eqLower = this.selectedEquipoFilter.trim().toLowerCase();
+    const compLower = compName.trim().toLowerCase();
+    return this.components.filter(c => 
+      c.equipo?.trim().toLowerCase() === eqLower && 
+      c.componente?.trim().toLowerCase() === compLower
+    ).length;
+  }
+
+  get selectedEquipoStats(): { totalTipos: number; totalStock: number; totalDisponible: number } {
+    if (!this.selectedEquipoFilter) {
+      return { totalTipos: 0, totalStock: 0, totalDisponible: 0 };
+    }
+    const eqLower = this.selectedEquipoFilter.trim().toLowerCase();
+    let items = this.components.filter(c => c.equipo?.trim().toLowerCase() === eqLower);
+    
+    if (this.selectedComponenteFilter) {
+      const compLower = this.selectedComponenteFilter.trim().toLowerCase();
+      items = items.filter(c => c.componente?.trim().toLowerCase() === compLower);
+    }
+
+    const totalTipos = new Set(items.map(c => c.componente?.trim().toLowerCase())).size;
+    const totalStock = items.reduce((acc, c) => acc + (c.total || 0), 0);
+    const totalDisponible = items.reduce((acc, c) => acc + this.getAvailableStock(c), 0);
+    return { totalTipos, totalStock, totalDisponible };
+  }
+
+  onEquipoFilterChange(): void {
+    this.selectedComponenteFilter = '';
+    this.currentPage = 1;
+  }
+
+  selectEquipoFilter(equipoName: string | undefined): void {
+    if (!equipoName || equipoName === '-') return;
+    this.selectedEquipoFilter = equipoName.trim();
+    this.selectedComponenteFilter = '';
+    this.currentPage = 1;
+  }
+
+  clearEquipoFilter(): void {
+    this.selectedEquipoFilter = '';
+    this.selectedComponenteFilter = '';
+    this.currentPage = 1;
+  }
+
+  onComponenteFilterChange(): void {
+    this.currentPage = 1;
+  }
+
+  selectComponenteFilter(componenteName: string | undefined): void {
+    if (!componenteName || componenteName === '-') return;
+    this.selectedComponenteFilter = componenteName.trim();
+    this.currentPage = 1;
+  }
+
+  clearComponenteFilter(): void {
+    this.selectedComponenteFilter = '';
+    this.currentPage = 1;
+  }
+
   get filteredData(): Componente[] {
-    if (!this.searchText) return this.components;
-    const search = this.searchText.toLowerCase();
-    return this.components.filter(c =>
+    let result = this.components;
+
+    if (this.selectedEquipoFilter) {
+      const eqLower = this.selectedEquipoFilter.trim().toLowerCase();
+      result = result.filter(c => c.equipo?.trim().toLowerCase() === eqLower);
+    }
+
+    if (this.selectedComponenteFilter) {
+      const compLower = this.selectedComponenteFilter.trim().toLowerCase();
+      result = result.filter(c => c.componente?.trim().toLowerCase() === compLower);
+    }
+
+    if (!this.searchText) return result;
+    const search = this.searchText.toLowerCase().trim();
+    return result.filter(c =>
       c.componente?.toLowerCase().includes(search) ||
       c.serie?.toLowerCase().includes(search) ||
       c.equipo?.toLowerCase().includes(search) ||
@@ -256,6 +358,9 @@ export class DepositoComponent implements OnInit {
 
   onVerTodos(): void {
     this.searchText = '';
+    this.selectedEquipoFilter = '';
+    this.selectedComponenteFilter = '';
+    this.currentPage = 1;
   }
 
   onNuevo(): void {
@@ -386,6 +491,8 @@ export class DepositoComponent implements OnInit {
   switchView(view: 'componentes' | 'equipos'): void {
     this.activeView = view;
     this.searchText = '';
+    this.selectedEquipoFilter = '';
+    this.selectedComponenteFilter = '';
     this.currentPage = 1;
     this.currentEquiposPage = 1;
     if (view === 'equipos' && this.equipos.length === 0) {

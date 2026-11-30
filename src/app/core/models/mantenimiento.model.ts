@@ -1,6 +1,7 @@
 export interface Mantenimiento {
     id_mantenimiento?: number;
     fecha_entrada: string;
+    cantidad?: number;
     equipo: string;
     marca: string;
     nro_serie: string;
@@ -8,6 +9,7 @@ export interface Mantenimiento {
     entrega: string;
     recibe: string;
     tel_contacto: string;
+    correo_electronico?: string;
     calidad: string;
     ubicacion: string;
     estado: string;

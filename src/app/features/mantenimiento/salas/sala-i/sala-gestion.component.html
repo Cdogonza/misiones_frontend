@@ -60,13 +60,38 @@
                        placeholder="Buscar equipo, serie o procedencia..." 
                        class="tool-search-input">
             </div>
-            <div class="toolbar-search" style="margin-left: 10px;">
+            <div class="toolbar-search">
                 <span class="btn-search-icon">📄</span>
                 <input type="text" 
                        [(ngModel)]="searchBoletaText" 
                        (ngModelChange)="currentPage = 1"
                        placeholder="Filtrar por Boleta..." 
                        class="tool-search-input">
+            </div>
+            <div class="toolbar-search autocomplete-toolbar-search">
+                <span class="btn-search-icon">🏢</span>
+                <input type="text" 
+                       [(ngModel)]="searchUnidadText" 
+                       (input)="onSearchUnidadInput()"
+                       (blur)="onSearchUnidadBlur()"
+                       placeholder="Buscar por Unidad..." 
+                       class="tool-search-input"
+                       autocomplete="off">
+                <button *ngIf="searchUnidadText" 
+                        type="button" 
+                        class="btn-clear-search" 
+                        (click)="clearSearchUnidad()" 
+                        title="Limpiar filtro de unidad">
+                    ✕
+                </button>
+
+                <!-- Sugerencias desplegables de unidad -->
+                <ul class="suggestions-list toolbar-suggestions" *ngIf="showSearchUnidadSuggestions" (mousedown)="$event.preventDefault()">
+                    <li *ngFor="let u of searchUnidadSuggestions" (click)="selectSearchUnidad(u)">
+                        <span class="u-code">{{ u.unidad }}</span>
+                        <span class="u-name">{{ u.nombre_de_la_unidad }}</span>
+                    </li>
+                </ul>
             </div>
 
             <div class="toolbar-actions">
@@ -356,7 +381,7 @@
                                         <span class="r-name">{{ r.nombre }}</span>
                                         <span class="r-desc">{{ r.descripcion }} <strong *ngIf="r.stock !== undefined">(Stock: {{ r.stock }})</strong></span>
                                     </div>
-                                    <span class="r-cost">${{ r.costo }}</span>
+                                    <span class="r-cost">{{ r.moneda || '$U' }} {{ r.costo }}</span>
                                 </li>
                             </ul>
                             
@@ -378,6 +403,13 @@
                                     <label>Descripción</label>
                                     <input type="text" [(ngModel)]="manualRepuesto.descripcion" name="mDesc" 
                                            placeholder="Descripción" class="styled-input">
+                                </div>
+                                <div class="form-group styled-group">
+                                    <label>Moneda</label>
+                                    <select [(ngModel)]="manualRepuesto.moneda" name="mMoneda" class="styled-input">
+                                        <option value="$U">Pesos ($U)</option>
+                                        <option value="U$S">Dólares (U$S)</option>
+                                    </select>
                                 </div>
                                 <div class="form-group styled-group">
                                     <label>Costo</label>
@@ -420,8 +452,14 @@
                                             <td>
                                                 <input type="number" [(ngModel)]="item.cantidad" min="1" [max]="item.stock" (change)="validateBudgetQty(item)" class="qty-input styled-input mini">
                                             </td>
-                                            <td>${{ item.costo_unitario }}</td>
-                                            <td class="subtotal-cell">${{ item.cantidad * item.costo_unitario }}</td>
+                                            <td>
+                                                <select [(ngModel)]="item.moneda" class="styled-input mini-select" style="padding: 2px 4px; font-size: 0.8rem; margin-right: 4px;">
+                                                    <option value="$U">$U</option>
+                                                    <option value="U$S">U$S</option>
+                                                </select>
+                                                {{ item.costo_unitario }}
+                                            </td>
+                                            <td class="subtotal-cell">{{ item.moneda || '$U' }} {{ item.cantidad * item.costo_unitario }}</td>
                                             <td>
                                                 <button class="btn-action delete" (click)="removeRepuestoFromBudget(i)">🗑️</button>
                                             </td>
@@ -657,7 +695,7 @@
                                                     <span class="r-name" style="font-weight: 600; color: #f5c518; display: block; font-size: 0.85rem;">{{ r.nombre }}</span>
                                                     <span class="r-desc" style="font-size: 0.75rem; color: rgba(255,255,255,0.6);">{{ r.descripcion }} <strong *ngIf="r.stock !== undefined">(Stock: {{ r.stock }})</strong></span>
                                                 </div>
-                                                <span class="r-cost" style="font-weight: 700; color: #10b981; font-size: 0.85rem;">${{ r.costo }}</span>
+                                                <span class="r-cost" style="font-weight: 700; color: #10b981; font-size: 0.85rem;">{{ r.moneda || '$U' }} {{ r.costo }}</span>
                                             </li>
                                         </ul>
                                     </div>
@@ -668,25 +706,33 @@
 
                                     <!-- Mini Manual Entry Form -->
                                     <div class="manual-entry-form-mini" *ngIf="eq.showManualForm" style="margin-bottom: 12px; padding: 10px; background: rgba(255,255,255,0.03); border-radius: 8px; border: 1px dashed rgba(255,255,255,0.1);">
-                                        <div class="manual-mini-grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                                        <div class="manual-mini-grid" style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px;">
                                             <input type="text" [(ngModel)]="eq.manualRepuesto.nombre" placeholder="Nombre" class="styled-input mini-input" style="padding: 4px 8px; font-size: 0.8rem;">
                                             <input type="text" [(ngModel)]="eq.manualRepuesto.descripcion" placeholder="Descripción" class="styled-input mini-input" style="padding: 4px 8px; font-size: 0.8rem;">
+                                            <select [(ngModel)]="eq.manualRepuesto.moneda" class="styled-input mini-select" style="padding: 4px 8px; font-size: 0.8rem;">
+                                                <option value="$U">Pesos ($U)</option>
+                                                <option value="U$S">Dólares (U$S)</option>
+                                            </select>
                                             <input type="number" [(ngModel)]="eq.manualRepuesto.costo" placeholder="Costo" class="styled-input mini-input" style="padding: 4px 8px; font-size: 0.8rem;">
                                             <input type="number" [(ngModel)]="eq.manualRepuesto.stock" placeholder="Stock" class="styled-input mini-input" style="padding: 4px 8px; font-size: 0.8rem;">
-                                            <button class="btn-confirm" (click)="saveEquipmentManualRepuesto(eq)" [disabled]="loading" style="grid-column: span 2; padding: 4px;">✔ Guardar en Catálogo</button>
+                                            <button class="btn-confirm" (click)="saveEquipmentManualRepuesto(eq)" [disabled]="loading" style="grid-column: span 3; padding: 4px;">✔ Guardar en Catálogo</button>
                                         </div>
                                     </div>
 
                                     <!-- Table of added spare parts -->
                                     <div class="added-repuestos-list" *ngIf="eq.budgetItems.length > 0" style="display: flex; flex-direction: column; gap: 6px; max-height: 150px; overflow-y: auto;">
                                         <div class="added-item-row" *ngFor="let rip of eq.budgetItems; let idx = index" style="display: flex; justify-content: space-between; align-items: center; padding: 6px 8px; background: rgba(255,255,255,0.02); border-radius: 6px; border: 1px solid rgba(255,255,255,0.05); font-size: 0.8rem;">
-                                            <span class="rip-name" [title]="rip.descripcion" style="font-weight: 500; color: #fff; width: 35%;">{{ rip.nombre }}</span>
-                                            <div class="rip-qty-ctrl" style="display: flex; align-items: center; gap: 4px; width: 25%;">
-                                                <input type="number" [(ngModel)]="rip.cantidad" min="1" (change)="validateEquipmentBudgetQty(eq, rip)" class="styled-input qty-input-mini" style="width: 65px; padding: 2px 4px; font-size: 0.8rem; text-align: center;">
+                                            <span class="rip-name" [title]="rip.descripcion" style="font-weight: 500; color: #fff; width: 30%;">{{ rip.nombre }}</span>
+                                            <div class="rip-qty-ctrl" style="display: flex; align-items: center; gap: 4px; width: 22%;">
+                                                <input type="number" [(ngModel)]="rip.cantidad" min="1" (change)="validateEquipmentBudgetQty(eq, rip)" class="styled-input qty-input-mini" style="width: 50px; padding: 2px 4px; font-size: 0.8rem; text-align: center;">
                                                 <span class="rip-stock" style="font-size: 0.75rem; color: rgba(255,255,255,0.5);">/{{ rip.stock }}</span>
                                             </div>
-                                            <span class="rip-cost" style="color: rgba(255,255,255,0.6); width: 15%;">${{ rip.costo_unitario }}</span>
-                                            <span class="rip-subtotal" style="font-weight: 700; color: #f5c518; width: 15%; text-align: right;">${{ rip.cantidad * rip.costo_unitario }}</span>
+                                            <select [(ngModel)]="rip.moneda" class="styled-input mini-select" style="padding: 2px 4px; font-size: 0.75rem; width: 60px;">
+                                                <option value="$U">$U</option>
+                                                <option value="U$S">U$S</option>
+                                            </select>
+                                            <span class="rip-cost" style="color: rgba(255,255,255,0.6); width: 15%;">{{ rip.costo_unitario }}</span>
+                                            <span class="rip-subtotal" style="font-weight: 700; color: #f5c518; width: 20%; text-align: right;">{{ rip.moneda || '$U' }} {{ rip.cantidad * rip.costo_unitario }}</span>
                                             <button class="btn-action delete" (click)="removeRepuestoFromEquipment(eq, idx)" style="padding: 2px 4px; background: none; border: none; cursor: pointer;">🗑️</button>
                                         </div>
                                     </div>
@@ -699,7 +745,7 @@
 
                             <!-- Row Subtotal -->
                             <td style="text-align: right; vertical-align: middle;">
-                                <strong class="row-total-amount" *ngIf="eq.isSelected" style="font-size: 1.15rem; color: #fbbf24;">${{ getEquipmentTotal(eq) }}</strong>
+                                <strong class="row-total-amount" *ngIf="eq.isSelected" style="font-size: 1.15rem; color: #fbbf24;">{{ getEquipmentTotalFormatted(eq) }}</strong>
                                 <span class="row-total-disabled" *ngIf="!eq.isSelected" style="color: rgba(255,255,255,0.3); font-style: italic;">-</span>
                             </td>
                         </tr>

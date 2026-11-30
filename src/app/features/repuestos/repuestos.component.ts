@@ -72,7 +72,8 @@ export class RepuestosComponent implements OnInit {
       nombre: '',
       descripcion: '',
       costo: 0,
-      stock: 0
+      stock: 0,
+      moneda: '$U'
     };
   }
 

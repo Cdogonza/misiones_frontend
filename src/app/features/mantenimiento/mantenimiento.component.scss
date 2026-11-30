@@ -328,8 +328,11 @@ $glass-border: rgba(255, 255, 255, 0.15);
 
 .view-toolbar {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
+    position: relative;
+    z-index: 50;
     background: $glass-bg;
     backdrop-filter: blur(15px);
     border: 1px solid $glass-border;
@@ -382,6 +385,46 @@ $glass-border: rgba(255, 255, 255, 0.15);
             &:hover {
                 opacity: 1;
             }
+        }
+
+        &.autocomplete-toolbar-search {
+            position: relative;
+            z-index: 60;
+        }
+
+        .btn-clear-search {
+            background: transparent;
+            border: none;
+            color: rgba(255, 255, 255, 0.5);
+            cursor: pointer;
+            font-size: 0.85rem;
+            padding: 4px 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 50%;
+            transition: all 0.2s;
+            margin-left: 4px;
+
+            &:hover {
+                color: #f87171;
+                background: rgba(239, 68, 68, 0.2);
+            }
+        }
+
+        .toolbar-suggestions {
+            position: absolute;
+            top: calc(100% + 6px);
+            left: 0;
+            width: 100%;
+            min-width: 320px;
+            background: #09173d;
+            border-radius: 10px;
+            border: 1px solid rgba($accent, 0.4);
+            z-index: 9999;
+            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.75);
+            max-height: 260px;
+            overflow-y: auto;
         }
     }
 }

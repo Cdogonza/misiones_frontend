@@ -63,13 +63,38 @@
                        placeholder="Buscar general..." 
                        class="tool-search-input">
             </div>
-            <div class="toolbar-search" style="margin-left: 10px;">
+            <div class="toolbar-search">
                 <span class="btn-search-icon">📄</span>
                 <input type="text" 
                        [(ngModel)]="searchBoletaText" 
                        (ngModelChange)="currentPage = 1"
-                       placeholder="Filtrar por Boleta (ej: BOL-XXXX)..." 
+                       placeholder="Filtrar por Boleta..." 
                        class="tool-search-input">
+            </div>
+            <div class="toolbar-search autocomplete-toolbar-search">
+                <span class="btn-search-icon">🏢</span>
+                <input type="text" 
+                       [(ngModel)]="searchUnidadText" 
+                       (input)="onSearchUnidadInput()"
+                       (blur)="onSearchUnidadBlur()"
+                       placeholder="Buscar por Unidad..." 
+                       class="tool-search-input"
+                       autocomplete="off">
+                <button *ngIf="searchUnidadText" 
+                        type="button" 
+                        class="btn-clear-search" 
+                        (click)="clearSearchUnidad()" 
+                        title="Limpiar filtro de unidad">
+                    ✕
+                </button>
+
+                <!-- Sugerencias desplegables de unidad -->
+                <ul class="suggestions-list toolbar-suggestions" *ngIf="showSearchUnidadSuggestions" (mousedown)="$event.preventDefault()">
+                    <li *ngFor="let u of searchUnidadSuggestions" (click)="selectSearchUnidad(u)">
+                        <span class="u-code">{{ u.unidad }}</span>
+                        <span class="u-name">{{ u.nombre_de_la_unidad }}</span>
+                    </li>
+                </ul>
             </div>
 
             <div class="toolbar-actions">
@@ -145,7 +170,12 @@
                                 <span class="child-indicator" *ngIf="item.isGroupChild">↳</span>
                             </td>
                             <td>{{ (activeFilter === 'activos' ? item.fecha_entrada : item.fecha_final) | date:'yyyy-MM-dd' }}</td>
-                            <td><strong>{{ item.equipo }}</strong></td>
+                            <td>
+                                <strong>{{ item.equipo }}</strong>
+                                <span *ngIf="(item.cantidad || 1) > 1" class="qty-badge" style="margin-left: 6px; font-size: 0.8em; background: rgba(59, 130, 246, 0.2); color: #93c5fd; padding: 2px 6px; border-radius: 4px; font-weight: 600;">
+                                    x{{ item.cantidad }}
+                                </span>
+                            </td>
                             <td>{{ item.marca }}</td>
                             <td><code>{{ item.nro_serie }}</code></td>
                             <td>{{ item.procedencia }}</td>
@@ -250,12 +280,16 @@
                                 <input type="text" [(ngModel)]="currentRecord.equipo" name="equipo" placeholder="Ej: Laptop HP">
                             </div>
                             <div class="form-group">
+                                <label>Cantidad*</label>
+                                <input type="number" [(ngModel)]="currentRecord.cantidad" name="cantidad" min="1" placeholder="1">
+                            </div>
+                            <div class="form-group">
                                 <label>Marca</label>
                                 <input type="text" [(ngModel)]="currentRecord.marca" name="marca" placeholder="Ej: HP">
                             </div>
                             <div class="form-group">
-                                <label>Nro Serie*</label>
-                                <input type="text" [(ngModel)]="currentRecord.nro_serie" name="nro_serie" placeholder="Nro de serie">
+                                <label>Nro Serie</label>
+                                <input type="text" [(ngModel)]="currentRecord.nro_serie" name="nro_serie" placeholder="Nro de serie (opcional)">
                             </div>
                             <div class="form-group autocomplete-container">
                                 <label>Procedencia</label>
@@ -286,9 +320,10 @@
                             <div class="form-group">
                                 <label>Calidad</label>
                                 <select [(ngModel)]="currentRecord.calidad" name="calidad">
-                                    <option value="Estándar">Estándar</option>
-                                    <option value="Alta">Alta</option>
-                                    <option value="Crítica">Crítica</option>
+                                    <option value="Reparación">Reparación</option>
+                                    <option value="Programación">Programación</option>
+                                    <option value="Baja">Baja</option>
+                                    <option value="Otros">Otros</option>
                                 </select>
                             </div>
                         </div>
@@ -298,6 +333,10 @@
                             <div class="form-group">
                                 <label>Entrega</label>
                                 <input type="text" [(ngModel)]="currentRecord.entrega" name="entrega" placeholder="Quién entrega">
+                            </div>
+                            <div class="form-group">
+                                <label>Correo Electrónico</label>
+                                <input type="email" [(ngModel)]="currentRecord.correo_electronico" name="correo_electronico" placeholder="ejemplo@correo.com">
                             </div>
                             <div class="form-group">
                                 <label>Recibe</label>
@@ -347,8 +386,8 @@
                             <div class="item-info">
                                 <span class="item-num">#{{ i + 1 }}</span>
                                 <div class="item-details">
-                                    <strong>{{ item.equipo }}</strong>
-                                    <span>{{ item.marca }} - S/N: {{ item.nro_serie }}</span>
+                                    <strong>{{ item.equipo }} <span *ngIf="(item.cantidad || 1) > 1" style="color: #60a5fa; font-size: 0.85em; font-weight: normal;">(x{{ item.cantidad }})</span></strong>
+                                    <span>{{ item.marca }} - S/N: {{ item.nro_serie || 'S/N' }}</span>
                                 </div>
                             </div>
                             <div class="item-actions">

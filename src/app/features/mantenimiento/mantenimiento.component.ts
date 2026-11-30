@@ -25,6 +25,9 @@ export class MantenimientoComponent implements OnInit {
     loading = false;
     searchText = '';
     searchBoletaText = '';
+    searchUnidadText = '';
+    searchUnidadSuggestions: Unidad[] = [];
+    showSearchUnidadSuggestions = false;
     activeFilter: 'activos' | 'inactivos' = 'activos';
     
     // Modal state
@@ -204,6 +207,42 @@ export class MantenimientoComponent implements OnInit {
         this.showSuggestions = false;
     }
 
+    onSearchUnidadInput(): void {
+        this.currentPage = 1;
+        const val = this.searchUnidadText?.toLowerCase().trim() || '';
+        if (val.length < 1) {
+            this.searchUnidadSuggestions = [];
+            this.showSearchUnidadSuggestions = false;
+            return;
+        }
+
+        this.searchUnidadSuggestions = this.unidades.filter(u =>
+            u.nombre_de_la_unidad?.toLowerCase().includes(val) ||
+            u.unidad?.toLowerCase().includes(val)
+        ).slice(0, 10);
+
+        this.showSearchUnidadSuggestions = this.searchUnidadSuggestions.length > 0;
+    }
+
+    onSearchUnidadBlur(): void {
+        setTimeout(() => {
+            this.showSearchUnidadSuggestions = false;
+        }, 200);
+    }
+
+    selectSearchUnidad(u: Unidad): void {
+        this.searchUnidadText = u.nombre_de_la_unidad || u.unidad;
+        this.showSearchUnidadSuggestions = false;
+        this.currentPage = 1;
+    }
+
+    clearSearchUnidad(): void {
+        this.searchUnidadText = '';
+        this.searchUnidadSuggestions = [];
+        this.showSearchUnidadSuggestions = false;
+        this.currentPage = 1;
+    }
+
     loadProfileAndCheckAccess(): void {
         this.auth.getProfile().subscribe({
             next: (data) => {
@@ -249,6 +288,7 @@ export class MantenimientoComponent implements OnInit {
     getEmptyRecord(): Mantenimiento {
         return {
             fecha_entrada: new Date().toISOString().split('T')[0],
+            cantidad: 1,
             equipo: '',
             marca: '',
             nro_serie: '',
@@ -256,7 +296,8 @@ export class MantenimientoComponent implements OnInit {
             entrega: '',
             recibe: '',
             tel_contacto: '',
-            calidad: 'Estándar',
+            correo_electronico: '',
+            calidad: 'Reparación',
             ubicacion: 'Rec. y Entrega',
             estado: 'Pendiente',
             presupuesto: 'S/D',
@@ -329,6 +370,14 @@ export class MantenimientoComponent implements OnInit {
             const searchBoleta = this.searchBoletaText.toLowerCase();
             result = result.filter(m => 
                 m.id_boleta?.toLowerCase().includes(searchBoleta)
+            );
+        }
+
+        // 5. Filtrar por unidad
+        if (this.searchUnidadText) {
+            const searchUnidad = this.searchUnidadText.toLowerCase().trim();
+            result = result.filter(m => 
+                m.procedencia && m.procedencia.toLowerCase().includes(searchUnidad)
             );
         }
         
@@ -465,9 +514,15 @@ export class MantenimientoComponent implements OnInit {
     }
 
     addAnotherRecord(): void {
-        if (!this.currentRecord.equipo || !this.currentRecord.nro_serie) {
-            alert('Por favor, completa los campos obligatorios (Equipo y Nro Serie) antes de agregar otro.');
+        if (!this.currentRecord.equipo) {
+            alert('Por favor, completa el campo obligatorio Equipo antes de agregar otro.');
             return;
+        }
+        if (!this.currentRecord.nro_serie || !this.currentRecord.nro_serie.trim()) {
+            this.currentRecord.nro_serie = 'S/N';
+        }
+        if (!this.currentRecord.cantidad || this.currentRecord.cantidad < 1) {
+            this.currentRecord.cantidad = 1;
         }
         this.pendingRecords.push({ ...this.currentRecord });
         
@@ -477,16 +532,19 @@ export class MantenimientoComponent implements OnInit {
         nextRecord.entrega = this.currentRecord.entrega;
         nextRecord.recibe = this.currentRecord.recibe;
         nextRecord.tel_contacto = this.currentRecord.tel_contacto;
+        nextRecord.correo_electronico = this.currentRecord.correo_electronico;
         nextRecord.fecha_entrada = this.currentRecord.fecha_entrada;
         
         this.currentRecord = nextRecord;
     }
 
     saveRecord(): void {
-        if (this.currentRecord.equipo || this.currentRecord.nro_serie) {
-            if (!this.currentRecord.equipo || !this.currentRecord.nro_serie) {
-                alert('Por favor, completa los campos obligatorios (Equipo y Nro Serie) del registro actual.');
-                return;
+        if (this.currentRecord.equipo) {
+            if (!this.currentRecord.nro_serie || !this.currentRecord.nro_serie.trim()) {
+                this.currentRecord.nro_serie = 'S/N';
+            }
+            if (!this.currentRecord.cantidad || this.currentRecord.cantidad < 1) {
+                this.currentRecord.cantidad = 1;
             }
             this.pendingRecords.push({ ...this.currentRecord });
             this.currentRecord = this.getEmptyRecord(); // Limpiar por si acaso
@@ -710,7 +768,10 @@ export class MantenimientoComponent implements OnInit {
 
     editPendingRecord(index: number): void {
         // Si hay datos en el formulario actual, los guardamos temporalmente en la lista
-        if (this.currentRecord.nro_serie || this.currentRecord.equipo) {
+        if (this.currentRecord.equipo) {
+            if (!this.currentRecord.nro_serie || !this.currentRecord.nro_serie.trim()) {
+                this.currentRecord.nro_serie = 'S/N';
+            }
             this.pendingRecords.push({ ...this.currentRecord });
         }
         

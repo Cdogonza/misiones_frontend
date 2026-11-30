@@ -105,13 +105,96 @@
                         }
                     }
                 </div>
-                <div class="toolbar-search">
-                    <input type="text" [(ngModel)]="searchText" 
-                        (ngModelChange)="activeView === 'componentes' ? currentPage = 1 : currentEquiposPage = 1" (keyup.enter)="onSearch()"
-                        [placeholder]="activeView === 'componentes' ? 'Filtrar por componente, serie o equipo...' : 'Filtrar por equipo...'" class="tool-search-input" />
-                    <button class="btn-search-icon" (click)="onSearch()">🔍</button>
+
+                <div class="toolbar-search-group">
+                    @if (activeView === 'componentes') {
+                    <div class="toolbar-select-wrapper">
+                        <span class="select-icon">💻</span>
+                        <select [(ngModel)]="selectedEquipoFilter" 
+                                (change)="onEquipoFilterChange()" 
+                                class="tool-select-equipo">
+                            <option value="">Todos los Equipos ({{ availableEquipos.length }})</option>
+                            @for (eq of availableEquipos; track eq) {
+                            <option [value]="eq">{{ eq }} ({{ getComponentCountForEquipo(eq) }} comp.)</option>
+                            }
+                        </select>
+                        @if (selectedEquipoFilter) {
+                        <button type="button" class="btn-clear-filter" (click)="clearEquipoFilter()" title="Limpiar filtro de equipo">✕</button>
+                        }
+                    </div>
+
+                    @if (selectedEquipoFilter) {
+                    <div class="toolbar-select-wrapper component-select-wrapper animate-fade-in">
+                        <span class="select-icon">📦</span>
+                        <select [(ngModel)]="selectedComponenteFilter" 
+                                (change)="onComponenteFilterChange()" 
+                                class="tool-select-equipo">
+                            <option value="">Todos los componentes ({{ availableComponentesForSelectedEquipo.length }})</option>
+                            @for (comp of availableComponentesForSelectedEquipo; track comp) {
+                            <option [value]="comp">{{ comp }} ({{ getComponentCountInEquipo(comp) }})</option>
+                            }
+                        </select>
+                        @if (selectedComponenteFilter) {
+                        <button type="button" class="btn-clear-filter" (click)="clearComponenteFilter()" title="Quitar filtro de componente">✕</button>
+                        }
+                    </div>
+                    }
+                    }
+
+                    <div class="toolbar-search">
+                        <input type="text" [(ngModel)]="searchText" 
+                            (ngModelChange)="activeView === 'componentes' ? currentPage = 1 : currentEquiposPage = 1" (keyup.enter)="onSearch()"
+                            [placeholder]="activeView === 'componentes' ? 'Filtrar por serie, lugar...' : 'Filtrar por equipo...'" class="tool-search-input" />
+                        <button class="btn-search-icon" (click)="onSearch()">🔍</button>
+                    </div>
                 </div>
             </div>
+
+            @if (activeView === 'componentes' && selectedEquipoFilter) {
+            <div class="equipo-metrics-banner animate-fade-in">
+                <div class="metrics-left">
+                    <div class="metrics-icon-badge">{{ selectedComponenteFilter ? '📦' : '💻' }}</div>
+                    <div class="metrics-title">
+                        <div class="metrics-breadcrumb">
+                            <span class="metrics-tag">EQUIPO: {{ selectedEquipoFilter }}</span>
+                            @if (selectedComponenteFilter) {
+                            <span class="breadcrumb-separator">❯</span>
+                            <span class="metrics-tag active-component-tag">COMPONENTE FILTRADO</span>
+                            }
+                        </div>
+                        <h3>{{ selectedComponenteFilter || selectedEquipoFilter }}</h3>
+                    </div>
+                </div>
+
+                <div class="metrics-stats">
+                    <div class="stat-item">
+                        <span class="stat-value">{{ selectedEquipoStats.totalTipos }}</span>
+                        <span class="stat-name">{{ selectedComponenteFilter ? 'Modelo Filtrado' : 'Modelos / Tipos' }}</span>
+                    </div>
+                    <div class="stat-separator"></div>
+                    <div class="stat-item highlight-stock">
+                        <span class="stat-value">{{ selectedEquipoStats.totalStock }}</span>
+                        <span class="stat-name">Piezas en Stock Total</span>
+                    </div>
+                    <div class="stat-separator"></div>
+                    <div class="stat-item highlight-disponible">
+                        <span class="stat-value">{{ selectedEquipoStats.totalDisponible }}</span>
+                        <span class="stat-name">Unidades Disponibles</span>
+                    </div>
+                </div>
+
+                <div class="metrics-actions">
+                    @if (selectedComponenteFilter) {
+                    <button type="button" class="btn-clear-component-only" (click)="clearComponenteFilter()" title="Ver todos los componentes de este equipo">
+                        ↩ Ver todos los componentes
+                    </button>
+                    }
+                    <button type="button" class="btn-clear-metrics" (click)="clearEquipoFilter()" title="Quitar filtro de equipo">
+                        ✕ Quitar Filtros
+                    </button>
+                </div>
+            </div>
+            }
 
             @if (showTable) {
             <div class="table-card animate-fade-in">
@@ -136,8 +219,8 @@
                         @for (c of displayData; track c.codigo_componente) {
                         <tr>
                             <td>{{ c.codigo_componente }}</td>
-                            <td class="comp-cell">{{ c.componente }}</td>
-                            <td class="team-cell">{{ c.equipo || '-' }}</td>
+                            <td class="comp-cell" [class.clickable-comp]="selectedEquipoFilter" (click)="selectedEquipoFilter ? selectComponenteFilter(c.componente) : null" [title]="selectedEquipoFilter ? 'Filtrar por ' + c.componente : ''">{{ c.componente }}</td>
+                            <td class="team-cell clickable-equipo" (click)="selectEquipoFilter(c.equipo)" [title]="c.equipo ? 'Filtrar por ' + c.equipo : ''">{{ c.equipo || '-' }}</td>
                             <td>{{ c.serie || '-' }}</td>
                             <td>{{ c.lugar || '-' }}</td>
                             <td>{{ c.clasificacion || '-' }}</td>
