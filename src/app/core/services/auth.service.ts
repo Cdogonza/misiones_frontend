@@ -174,6 +174,25 @@ export class AuthService {
         return jefaturaOffices.includes(o);
     }
 
+    /** Devuelve true si la oficina del usuario tiene permiso para agregar,
+     *  modificar o eliminar registros en el módulo de Inspecciones. */
+    canEditInspecciones(oficinaOverride?: string | null): boolean {
+        const oficina = oficinaOverride ?? this.getUserOficina();
+        if (!oficina) return false;
+        const o = oficina.trim().toLowerCase();
+
+        const allowedOffices = [
+            'cte. de ca.',
+            'jefe de seccion abast.',
+            'jefe',
+            '2do jefe',
+            'jefe de seccion mant.',
+            'inspecciones'
+        ];
+
+        return allowedOffices.includes(o);
+    }
+
     canAccessMantenimiento(): boolean {
         const oficina = this.getUserOficina();
         if (!oficina) return false;

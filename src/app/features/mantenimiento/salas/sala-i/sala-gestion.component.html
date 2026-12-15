@@ -40,6 +40,12 @@
                 <button [class.active]="activeFilter === 'inactivos'" (click)="applyFilter('inactivos')">
                     Inactivos <span>({{ countByFilter('inactivos') }})</span>
                 </button>
+                <button [class.active]="activeFilter === 'informes'" (click)="applyFilter('informes')">
+                    Informes Técnicos <span>({{ informesTecnicos.length }})</span>
+                </button>
+                <button [class.active]="activeFilter === 'presupuestos'" (click)="applyFilter('presupuestos')">
+                    Presupuestos <span>({{ presupuestos.length }})</span>
+                </button>
             </div>
             
             <div class="user-info" (click)="onProfileClick()">
@@ -51,7 +57,7 @@
             </div>
         </header>
 
-        <div class="view-toolbar">
+        <div class="view-toolbar" *ngIf="activeFilter !== 'informes' && activeFilter !== 'presupuestos'">
             <div class="toolbar-search">
                 <span class="btn-search-icon">🔍</span>
                 <input type="text" 
@@ -95,6 +101,14 @@
             </div>
 
             <div class="toolbar-actions">
+                <button class="btn-tool btn-nuevo-informe" (click)="goToNuevoInformeTecnico()">
+                    <span class="icon">📝</span>
+                    Informe Técnico
+                </button>
+                <button class="btn-tool btn-nuevo-presupuesto" (click)="goToNuevoPresupuesto()">
+                    <span class="icon">💰</span>
+                    Presupuesto
+                </button>
                 <button class="btn-tool btn-reporte-sala" (click)="generateRoomReport()">
                     <span class="icon">📊</span>
                     Reporte por Unidad
@@ -106,8 +120,167 @@
             </div>
         </div>
 
-        <!-- TABLE SECTION -->
-        <div class="table-card">
+        <!-- TOOLBAR INFORMES TÉCNICOS INDEPENDIENTES -->
+        <div class="view-toolbar" *ngIf="activeFilter === 'informes'">
+            <div class="toolbar-search" style="flex: 1; max-width: 520px;">
+                <span class="btn-search-icon">🔍</span>
+                <input type="text"
+                       [(ngModel)]="searchInformeText"
+                       placeholder="Buscar informe por unidad, objetivo, técnico o fecha..."
+                       class="tool-search-input">
+            </div>
+
+            <div class="toolbar-actions">
+                <button class="btn-tool btn-nuevo-informe" (click)="goToNuevoInformeTecnico()">
+                    <span class="icon">📝</span>
+                    Nuevo Informe Técnico
+                </button>
+                <button class="btn-tool" (click)="loadInformesTecnicos()">
+                    <span class="icon">🔄</span>
+                    Actualizar
+                </button>
+            </div>
+        </div>
+
+        <!-- TABLA DE INFORMES TÉCNICOS DE LA SALA -->
+        <div class="table-card" *ngIf="activeFilter === 'informes'">
+            <div class="table-responsive">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Fecha</th>
+                            <th>Unidad</th>
+                            <th>Objetivo</th>
+                            <th>Técnico Responsable</th>
+                            <th class="actions-col">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr *ngFor="let inf of filteredInformesTecnicos">
+                            <td><strong>#{{ inf.id_informe }}</strong></td>
+                            <td>{{ inf.fecha | date:'dd/MM/yyyy' }}</td>
+                            <td><strong>{{ getInformeUnidadLabel(inf) }}</strong></td>
+                            <td class="informe-objetivo-cell">{{ inf.objetivo }}</td>
+                            <td>{{ inf.tecnico_responsable }}</td>
+                            <td class="actions-cell">
+                                <button class="btn-action edit" (click)="goToEditarInformeTecnico(inf)" title="Ver / Modificar Informe">
+                                    ✏️
+                                </button>
+                                <button class="btn-action pdf" (click)="downloadInformeTecnicoPdf(inf)" title="Imprimir Informe PDF">
+                                    📄
+                                </button>
+                                <button class="btn-action delete" (click)="deleteInformeTecnico(inf)" title="Eliminar Informe">
+                                    🗑️
+                                </button>
+                            </td>
+                        </tr>
+                        <tr *ngIf="filteredInformesTecnicos.length === 0 && !loadingInformes">
+                            <td colspan="6" class="empty-msg">
+                                No hay informes técnicos registrados en {{ salaName }}.
+                            </td>
+                        </tr>
+                        <tr *ngIf="loadingInformes">
+                            <td colspan="6">
+                                <div class="loader-container">
+                                    <div class="spinner"></div>
+                                    <p>Cargando informes técnicos...</p>
+                                </div>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- TOOLBAR PRESUPUESTOS DE LA SALA -->
+        <div class="view-toolbar" *ngIf="activeFilter === 'presupuestos'">
+            <div class="toolbar-search" style="flex: 1; max-width: 520px;">
+                <span class="btn-search-icon">🔍</span>
+                <input type="text"
+                       [(ngModel)]="searchPresupuestoText"
+                       placeholder="Buscar presupuesto por unidad, técnico, moneda, fecha o Nro. Informe..."
+                       class="tool-search-input">
+            </div>
+
+            <div class="toolbar-actions">
+                <button class="btn-tool btn-nuevo-presupuesto" (click)="goToNuevoPresupuesto()">
+                    <span class="icon">💰</span>
+                    Nuevo Presupuesto
+                </button>
+                <button class="btn-tool" (click)="loadPresupuestos()">
+                    <span class="icon">🔄</span>
+                    Actualizar
+                </button>
+            </div>
+        </div>
+
+        <!-- TABLA DE PRESUPUESTOS DE LA SALA -->
+        <div class="table-card" *ngIf="activeFilter === 'presupuestos'">
+            <div class="table-responsive">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Fecha</th>
+                            <th>Unidad / Lugar</th>
+                            <th>Descripción</th>
+                            <th>Vínculo</th>
+                            <th>Técnico Responsable</th>
+                            <th>Total</th>
+                            <th class="actions-col">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr *ngFor="let p of filteredPresupuestos">
+                            <td><strong>#{{ p.id_presupuesto }}</strong></td>
+                            <td>{{ p.fecha | date:'dd/MM/yyyy' }}</td>
+                            <td><strong>{{ getPresupuestoUnidadLabel(p) }}</strong></td>
+                            <td class="informe-objetivo-cell">{{ p.descripcion || '-' }}</td>
+                            <td>
+                                <button *ngIf="p.id_informe"
+                                        type="button"
+                                        class="badge-informe-link"
+                                        (click)="goToInformeDesdePresupuesto(p.id_informe!)"
+                                        title="Abrir Informe Técnico vinculado">
+                                    📝 Informe #{{ p.id_informe }}
+                                </button>
+                                <span *ngIf="!p.id_informe" class="badge-independiente">Independiente</span>
+                            </td>
+                            <td>{{ p.tecnico_responsable }}</td>
+                            <td><strong class="presupuesto-total-cell">{{ formatPresupuestoTotal(p) }}</strong></td>
+                            <td class="actions-cell">
+                                <button class="btn-action edit" (click)="goToEditarPresupuesto(p)" title="Ver / Modificar Presupuesto">
+                                    ✏️
+                                </button>
+                                <button class="btn-action pdf" (click)="downloadPresupuestoIndependientePdf(p)" title="Imprimir Presupuesto PDF">
+                                    📄
+                                </button>
+                                <button class="btn-action delete" (click)="deletePresupuesto(p)" title="Eliminar Presupuesto">
+                                    🗑️
+                                </button>
+                            </td>
+                        </tr>
+                        <tr *ngIf="filteredPresupuestos.length === 0 && !loadingPresupuestos">
+                            <td colspan="8" class="empty-msg">
+                                No hay presupuestos registrados en {{ salaName }}.
+                            </td>
+                        </tr>
+                        <tr *ngIf="loadingPresupuestos">
+                            <td colspan="8">
+                                <div class="loader-container">
+                                    <div class="spinner"></div>
+                                    <p>Cargando presupuestos...</p>
+                                </div>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- TABLE SECTION (EQUIPOS) -->
+        <div class="table-card" *ngIf="activeFilter !== 'informes' && activeFilter !== 'presupuestos'">
             <div class="table-responsive">
                 <!-- Bulk Actions Toolbar -->
                 <div class="bulk-actions-bar animate-slide-down" *ngIf="selectedMantenimientos.size > 0">

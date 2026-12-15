@@ -1,6 +1,10 @@
 import { Injectable } from '@angular/core';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { Unidad } from '../models/data.model';
+import { ActaFormData, ActaMaterialItem, Inspeccion } from '../models/inspeccion.model';
+import { InformeTecnico } from '../models/informe-tecnico.model';
+import { Presupuesto } from '../models/presupuesto.model';
 
 @Injectable({
   providedIn: 'root'
@@ -232,6 +236,338 @@ export class PdfService {
 
     const fileName = `Informe_${(unidad.nombre_de_la_unidad || 'Unidad').replace(/\s+/g, '_')}.pdf`;
     doc.save(fileName);
+  }
+
+  exportInspeccionesUnidad(unidad: Unidad, inspecciones: Inspeccion[], searchFilter?: string): void {
+    const doc = new jsPDF();
+    const pageWidth = doc.internal.pageSize.width;
+    const pageHeight = doc.internal.pageSize.height;
+
+    const startY = this.addInstitutionalHeader(doc, 'PARTE DE EQUIPO');
+
+    doc.setFontSize(9);
+    doc.setTextColor(100);
+    doc.text(`Fecha de Reporte: ${new Date().toLocaleDateString()}`, pageWidth - 15, 10, { align: 'right' });
+
+    // Datos de la Unidad
+    doc.setFontSize(13);
+    doc.setTextColor(0);
+    doc.setFont('helvetica', 'bold');
+    doc.text(unidad.nombre_de_la_unidad || 'Sin Nombre', pageWidth / 2, startY + 6, { align: 'center' });
+
+    let tableStartY = startY + 14;
+    if (searchFilter) {
+      doc.setFontSize(8.5);
+      doc.setTextColor(110);
+      doc.setFont('helvetica', 'normal');
+      doc.text(`Filtro aplicado: "${searchFilter}"`, pageWidth / 2, startY + 12, { align: 'center' });
+      tableStartY = startY + 17;
+    }
+
+    if (!inspecciones || inspecciones.length === 0) {
+      doc.setFontSize(11);
+      doc.setTextColor(120);
+      doc.setFont('helvetica', 'normal');
+      doc.text('No se registran elementos de inspección para esta unidad.', pageWidth / 2, tableStartY + 12, { align: 'center' });
+    } else {
+      // Agrupar (conglomerar) por equipo
+      const groupsMap = new Map<string, { equipo: string; items: Inspeccion[] }>();
+      for (const item of inspecciones) {
+        const displayEquipo = (item.equipo || 'Sin Equipo').trim();
+        const key = displayEquipo.toLowerCase();
+        if (!groupsMap.has(key)) {
+          groupsMap.set(key, { equipo: displayEquipo, items: [] });
+        }
+        groupsMap.get(key)!.items.push(item);
+      }
+
+      const groups = Array.from(groupsMap.values()).sort((a, b) => a.equipo.localeCompare(b.equipo));
+      groups.forEach(g => g.items.sort((a, b) => (a.componente || '').localeCompare(b.componente || '')));
+
+      const tableData: any[] = [];
+      groups.forEach(group => {
+        group.items.forEach((item, index) => {
+          if (index === 0) {
+            tableData.push([
+              {
+                content: group.equipo,
+                rowSpan: group.items.length,
+                styles: { valign: 'middle', fontStyle: 'bold', fillColor: [242, 245, 252] }
+              },
+              item.componente || '-',
+              item.nro_serie || '-',
+              String(item.cantidad ?? 1)
+            ]);
+          } else {
+            tableData.push([
+              item.componente || '-',
+              item.nro_serie || '-',
+              String(item.cantidad ?? 1)
+            ]);
+          }
+        });
+      });
+
+      autoTable(doc, {
+        startY: tableStartY,
+        head: [['Equipo', 'Componente', 'Nro. Serie', 'Cantidad']],
+        body: tableData,
+        theme: 'grid',
+        headStyles: { fillColor: [26, 58, 143], textColor: [255, 255, 255], fontStyle: 'bold' },
+        styles: { fontSize: 8.5, cellPadding: 3, valign: 'middle' },
+        columnStyles: {
+          0: { cellWidth: 48 },
+          1: { cellWidth: 68 },
+          2: { cellWidth: 44 },
+          3: { cellWidth: 20, halign: 'center' }
+        },
+        margin: { top: 20, bottom: 20, left: 15, right: 15 },
+        pageBreak: 'auto'
+      });
+    }
+
+    // Numeración de páginas
+    const totalPages = doc.getNumberOfPages();
+    for (let i = 1; i <= totalPages; i++) {
+      doc.setPage(i);
+      doc.setFontSize(8);
+      doc.setTextColor(130);
+      doc.setFont('helvetica', 'normal');
+      doc.text(`Página ${i} de ${totalPages}`, pageWidth / 2, pageHeight - 8, { align: 'center' });
+    }
+
+    const safeUnitName = (unidad.unidad || unidad.nombre_de_la_unidad || 'Unidad')
+      .replace(/[^a-zA-Z0-9_-]+/g, '_');
+    doc.save(`Parte_de_Equipo_${safeUnitName}.pdf`);
+  }
+
+  private drawUnderlinedText(
+    doc: jsPDF,
+    text: string,
+    x: number,
+    y: number,
+    align: 'left' | 'center' = 'left'
+  ): void {
+    doc.text(text, x, y, { align });
+    const textWidth = doc.getTextWidth(text);
+    const startX = align === 'center' ? x - textWidth / 2 : x;
+    doc.setDrawColor(0, 0, 0);
+    doc.setLineWidth(0.3);
+    doc.line(startX, y + 1, startX + textWidth, y + 1);
+  }
+
+  private drawJustifiedParagraphWithHighlight(
+    doc: jsPDF,
+    tokens: { text: string; highlight?: boolean }[],
+    startX: number,
+    startY: number,
+    maxWidth: number,
+    lineHeight: number
+  ): number {
+    // Expandir tokens en palabras conservando el flag de destacado
+    const words: { word: string; highlight: boolean }[] = [];
+    for (const token of tokens) {
+      const parts = token.text.split(/\s+/).filter(Boolean);
+      for (const p of parts) {
+        words.push({ word: p, highlight: !!token.highlight });
+      }
+    }
+
+    const measureWord = (w: { word: string; highlight: boolean }): number => {
+      doc.setFont('helvetica', w.highlight ? 'bolditalic' : 'normal');
+      return doc.getTextWidth(w.word);
+    };
+
+    doc.setFont('helvetica', 'normal');
+    const spaceWidth = doc.getTextWidth(' ');
+
+    const lines: { word: string; highlight: boolean }[][] = [];
+    let currentLine: { word: string; highlight: boolean }[] = [];
+    let currentWidth = 0;
+
+    for (const w of words) {
+      const wWidth = measureWord(w);
+      const nextWidth = currentLine.length === 0 ? wWidth : currentWidth + spaceWidth + wWidth;
+      if (currentLine.length > 0 && nextWidth > maxWidth) {
+        lines.push(currentLine);
+        currentLine = [w];
+        currentWidth = wWidth;
+      } else {
+        currentLine.push(w);
+        currentWidth = nextWidth;
+      }
+    }
+    if (currentLine.length > 0) {
+      lines.push(currentLine);
+    }
+
+    let y = startY;
+    lines.forEach((line, lineIdx) => {
+      const isLastLine = lineIdx === lines.length - 1;
+      const totalWordsWidth = line.reduce((sum, w) => sum + measureWord(w), 0);
+      const gaps = line.length - 1;
+      const gapWidth = !isLastLine && gaps > 0 ? (maxWidth - totalWordsWidth) / gaps : spaceWidth;
+
+      let x = startX;
+      line.forEach((w, wIdx) => {
+        doc.setFont('helvetica', w.highlight ? 'bolditalic' : 'normal');
+        doc.text(w.word, x, y);
+        const wWidth = doc.getTextWidth(w.word);
+        if (w.highlight) {
+          doc.setDrawColor(0, 0, 0);
+          doc.setLineWidth(0.3);
+          doc.line(x, y + 0.9, x + wWidth, y + 0.9);
+        }
+        x += wWidth + (wIdx < gaps ? gapWidth : 0);
+      });
+
+      y += lineHeight;
+    });
+
+    doc.setFont('helvetica', 'normal');
+    return y;
+  }
+
+  generateActaInspeccionPDF(acta: ActaFormData, items: ActaMaterialItem[]): void {
+    const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+    const pageWidth = doc.internal.pageSize.width;
+    const pageHeight = doc.internal.pageSize.height;
+    const marginX = 18;
+    const usableWidth = pageWidth - marginX * 2;
+
+    doc.setTextColor(0, 0, 0);
+
+    // 1. Membrete institucional superior izquierdo (negrita y subrayado)
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    this.drawUnderlinedText(doc, 'BATALLÓN "JURA DE LA CONSTITUCIÓN" DE COMUNICACIONES Nº 2.', marginX, 18);
+    this.drawUnderlinedText(doc, 'SECCIÓN ABASTECIMIENTO.', marginX, 23.5);
+    this.drawUnderlinedText(doc, 'CONTROL DE INVENTARIO Y EXISTENCIAS DEL EJÉRCITO.', marginX, 29);
+
+    // 2. Título centrado
+    const tipoLabel = acta.tipo === 'ALTA' ? 'ALTA' : 'BAJA';
+    const nroActaClean = (acta.nroActa || '').trim();
+    const tituloActa = `ACTA DE ${tipoLabel} Nº ${nroActaClean || '____________________'}.-`;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    this.drawUnderlinedText(doc, tituloActa, pageWidth / 2, 41, 'center');
+
+    // 3. Párrafo introductorio (justificado, con BAJA/ALTA en negrita, cursiva y subrayado)
+    const intervinientes = [
+      acta.interviniente1,
+      acta.interviniente2,
+      acta.interviniente3,
+      acta.interviniente4,
+      acta.interviniente5
+    ]
+      .map(v => (v || '').trim())
+      .filter(Boolean);
+
+    const fechaTxt = (acta.fechaTexto || '').trim();
+    const cargoTxt = (acta.cargoBatallon || '').trim();
+    const intervinientesStr = intervinientes.length > 0 ? `, ${intervinientes.join(', ')}` : '';
+
+    const introAntes =
+      `En Montevideo a los ${fechaTxt}, reunidos en la Sede del Batallón "Jura de la Constitución" ` +
+      `de Comunicaciones Nº 2, ${cargoTxt} del Batallón "Jura de la Constitución" de Comunicaciones Nº 2` +
+      `${intervinientesStr}, se procede a labrar el Acta de`;
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10);
+    let currentY = this.drawJustifiedParagraphWithHighlight(
+      doc,
+      [
+        { text: introAntes },
+        { text: tipoLabel, highlight: true },
+        { text: 'del siguiente material de Comunicaciones:' }
+      ],
+      marginX,
+      53,
+      usableWidth,
+      5.8
+    );
+
+    // 4. Tabla de Material (CANTIDAD | MATERIAL [solo componente] | NÚMERO DE SERIE)
+    const tableBody = (items || []).map(item => [
+      String(item.cantidad ?? 1),
+      (item.componente || '-').trim(),
+      (item.nro_serie && item.nro_serie.trim()) ? item.nro_serie.trim() : '-'
+    ]);
+
+    autoTable(doc, {
+      startY: currentY + 5,
+      head: [['CANTIDAD', 'MATERIAL', 'NÚMERO DE SERIE']],
+      body: tableBody,
+      theme: 'grid',
+      styles: {
+        font: 'helvetica',
+        fontSize: 9.5,
+        textColor: [0, 0, 0],
+        lineColor: [0, 0, 0],
+        lineWidth: 0.25,
+        cellPadding: 3,
+        valign: 'middle'
+      },
+      headStyles: {
+        fillColor: [255, 255, 255],
+        textColor: [0, 0, 0],
+        fontStyle: 'bold',
+        halign: 'center',
+        lineColor: [0, 0, 0],
+        lineWidth: 0.3
+      },
+      columnStyles: {
+        0: { cellWidth: 32, halign: 'center' },
+        1: { cellWidth: 82, halign: 'left' },
+        2: { cellWidth: 60, halign: 'center' }
+      },
+      margin: { top: 20, bottom: 20, left: marginX, right: marginX },
+      pageBreak: 'auto'
+    });
+
+    currentY = (doc as any).lastAutoTable.finalY + 12;
+
+    // Verificar espacio suficiente para párrafo de cierre + firmas + Vo. Bo.
+    const footerBlockNeeded = 78;
+    if (currentY + footerBlockNeeded > pageHeight - 15) {
+      doc.addPage();
+      currentY = 25;
+    }
+
+    // 5. Párrafo de cierre
+    const destinoCopia = (acta.destinoCopia || '').trim();
+    const cierreTxt =
+      `En fé de lo cual se labra y se firma la presente y en el lugar y fecha arriba indicados ` +
+      `dejándose constancia de que el original se destinará al Batallón "Jura de la Constitución" ` +
+      `de Comunicaciones Nº 2 y la copia ${destinoCopia}.-`;
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10);
+    currentY = this.drawJustifiedParagraphWithHighlight(
+      doc,
+      [{ text: cierreTxt }],
+      marginX,
+      currentY,
+      usableWidth,
+      5.8
+    );
+
+    // 6. Bloque de firmas (respetando la ubicación exacta de la plantilla oficial)
+    const ofComY = currentY + 14;
+    const ofComDe = (acta.ofComDe || '').trim();
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10);
+    doc.text(`El Of. Com. De ${ofComDe}.-`, marginX, ofComY);
+
+    // Vo. Bo. en la parte inferior central (dejando espacio para firmas y sellos oficiales)
+    const voBoY = ofComY + 42;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10.5);
+    doc.text('Vo.        Bo.', pageWidth / 2 - 22, voBoY);
+
+    const safeNro = (nroActaClean || 'Sin_Numero').replace(/[^a-zA-Z0-9_-]+/g, '_');
+    const prefix = acta.tipo === 'ALTA' ? 'Acta_Alta' : 'Acta_Baja';
+    doc.save(`${prefix}_${safeNro}.pdf`);
   }
 
   generateMantenimientoBoletaPDF(records: any[]): void {
@@ -747,6 +1083,460 @@ export class PdfService {
     const fileSuffix = records.length === 1 ? firstRecord.id_mantenimiento : `Unificado_${firstRecord.id_boleta}`;
     const fileName = `Informe_Tecnico_${fileSuffix}.pdf`;
     doc.save(fileName);
+  }
+
+  private renderMultilineTextWithPagination(
+    doc: jsPDF,
+    text: string,
+    x: number,
+    startY: number,
+    maxWidth: number,
+    lineHeight: number,
+    bottomMargin: number = 22
+  ): number {
+    const pageHeight = doc.internal.pageSize.height;
+    let currentY = startY;
+    const paragraphs = (text || '').split(/\r?\n/);
+
+    for (const para of paragraphs) {
+      if (!para.trim()) {
+        currentY += lineHeight * 0.7;
+        if (currentY > pageHeight - bottomMargin) {
+          doc.addPage();
+          currentY = 22;
+        }
+        continue;
+      }
+
+      const wrappedLines = doc.splitTextToSize(para, maxWidth);
+      for (const line of wrappedLines) {
+        if (currentY > pageHeight - bottomMargin) {
+          doc.addPage();
+          currentY = 22;
+        }
+        doc.text(line, x, currentY);
+        currentY += lineHeight;
+      }
+    }
+
+    return currentY;
+  }
+
+  generateInformeTecnicoIndependientePDF(informe: InformeTecnico): void {
+    const doc = new jsPDF();
+    const pageWidth = doc.internal.pageSize.width;
+    const pageHeight = doc.internal.pageSize.height;
+    const marginX = 15;
+    const usableWidth = pageWidth - marginX * 2;
+
+    const fechaStr = this.formatDate(informe.fecha || new Date());
+    const unidadLabel = informe.unidad && informe.nombre_de_la_unidad
+      ? `${informe.unidad} - ${informe.nombre_de_la_unidad}`
+      : (informe.nombre_de_la_unidad || informe.unidad_texto || informe.unidad || (informe.id_unidad != null ? `Unidad #${informe.id_unidad}` : 'Sin especificar'));
+
+    // Encabezado Institucional (mismo logo y estilo)
+    const startY = this.addInstitutionalHeader(doc, 'INFORME TÉCNICO');
+
+    // Metadatos en esquina superior derecha
+    doc.setFontSize(9.5);
+    doc.setTextColor(100);
+    doc.setFont('helvetica', 'normal');
+    doc.text(`Fecha: ${fechaStr}`, pageWidth - marginX, 10, { align: 'right' });
+    if (informe.sala) {
+      doc.text(`Sala: ${informe.sala}`, pageWidth - marginX, 15, { align: 'right' });
+    }
+    if (informe.id_informe) {
+      doc.text(`Informe Nro.: #${informe.id_informe}`, pageWidth - marginX, 20, { align: 'right' });
+    }
+
+    let currentY = startY + 6;
+
+    // 1. DATOS GENERALES
+    doc.setFontSize(11);
+    doc.setTextColor(26, 58, 143);
+    doc.setFont('helvetica', 'bold');
+    doc.text('1. DATOS GENERALES', marginX, currentY);
+    doc.setDrawColor(26, 58, 143);
+    doc.setLineWidth(0.35);
+    doc.line(marginX, currentY + 2, pageWidth - marginX, currentY + 2);
+
+    currentY += 9;
+    doc.setFontSize(10);
+    doc.setTextColor(0);
+
+    doc.setFont('helvetica', 'bold');
+    doc.text('Unidad:', marginX, currentY);
+    doc.setFont('helvetica', 'normal');
+    const unidadWrapped = doc.splitTextToSize(unidadLabel, usableWidth - 28);
+    doc.text(unidadWrapped, marginX + 28, currentY);
+    currentY += Math.max(7, unidadWrapped.length * 5.2 + 2);
+
+    doc.setFont('helvetica', 'bold');
+    doc.text('Fecha de Confección:', marginX, currentY);
+    doc.setFont('helvetica', 'normal');
+    doc.text(fechaStr, marginX + 42, currentY);
+
+    doc.setFont('helvetica', 'bold');
+    doc.text('Sala:', 115, currentY);
+    doc.setFont('helvetica', 'normal');
+    doc.text(informe.sala || '-', 128, currentY);
+    currentY += 7;
+
+    doc.setFont('helvetica', 'bold');
+    doc.text('Técnico Responsable:', marginX, currentY);
+    doc.setFont('helvetica', 'normal');
+    doc.text(informe.tecnico_responsable || 'Sin asignar', marginX + 42, currentY);
+    currentY += 11;
+
+    // 2. OBJETIVO
+    if (currentY > pageHeight - 40) {
+      doc.addPage();
+      currentY = 22;
+    }
+    doc.setFontSize(11);
+    doc.setTextColor(26, 58, 143);
+    doc.setFont('helvetica', 'bold');
+    doc.text('2. OBJETIVO', marginX, currentY);
+    doc.line(marginX, currentY + 2, pageWidth - marginX, currentY + 2);
+
+    currentY += 8;
+    doc.setFontSize(10);
+    doc.setTextColor(0);
+    doc.setFont('helvetica', 'normal');
+    currentY = this.renderMultilineTextWithPagination(
+      doc,
+      informe.objetivo || 'Sin objetivo especificado.',
+      marginX,
+      currentY,
+      usableWidth,
+      5.5
+    );
+    currentY += 7;
+
+    // 3. DESARROLLO (sin límite de caracteres, paginado automáticamente)
+    if (currentY > pageHeight - 40) {
+      doc.addPage();
+      currentY = 22;
+    }
+    doc.setFontSize(11);
+    doc.setTextColor(26, 58, 143);
+    doc.setFont('helvetica', 'bold');
+    doc.text('3. DESARROLLO', marginX, currentY);
+    doc.line(marginX, currentY + 2, pageWidth - marginX, currentY + 2);
+
+    currentY += 8;
+    doc.setFontSize(10);
+    doc.setTextColor(0);
+    doc.setFont('helvetica', 'normal');
+    currentY = this.renderMultilineTextWithPagination(
+      doc,
+      informe.desarrollo || 'Sin desarrollo ingresado.',
+      marginX,
+      currentY,
+      usableWidth,
+      5.5
+    );
+    currentY += 7;
+
+    // 4. CONCLUSIONES
+    if (currentY > pageHeight - 40) {
+      doc.addPage();
+      currentY = 22;
+    }
+    doc.setFontSize(11);
+    doc.setTextColor(26, 58, 143);
+    doc.setFont('helvetica', 'bold');
+    doc.text('4. CONCLUSIONES', marginX, currentY);
+    doc.line(marginX, currentY + 2, pageWidth - marginX, currentY + 2);
+
+    currentY += 8;
+    doc.setFontSize(10);
+    doc.setTextColor(0);
+    doc.setFont('helvetica', 'normal');
+    currentY = this.renderMultilineTextWithPagination(
+      doc,
+      informe.conclusiones || 'Sin conclusiones ingresadas.',
+      marginX,
+      currentY,
+      usableWidth,
+      5.5
+    );
+
+    // Firma del Técnico Responsable al final (última página)
+    if (currentY + 38 > pageHeight - 16) {
+      doc.addPage();
+      currentY = 30;
+    }
+    const sigY = Math.max(currentY + 22, pageHeight - 38);
+    doc.setDrawColor(0);
+    doc.setLineWidth(0.3);
+    doc.line(pageWidth / 2 - 35, sigY, pageWidth / 2 + 35, sigY);
+    doc.setFontSize(10);
+    doc.setTextColor(0);
+    doc.setFont('helvetica', 'bold');
+    doc.text('Firma Técnico Responsable', pageWidth / 2, sigY + 5, { align: 'center' });
+    doc.setFont('helvetica', 'normal');
+    doc.text(informe.tecnico_responsable || '', pageWidth / 2, sigY + 10, { align: 'center' });
+    if (informe.sala) {
+      doc.setFontSize(9);
+      doc.setTextColor(90);
+      doc.text(informe.sala, pageWidth / 2, sigY + 15, { align: 'center' });
+    }
+
+    // Numeración de páginas
+    const totalPages = doc.getNumberOfPages();
+    for (let i = 1; i <= totalPages; i++) {
+      doc.setPage(i);
+      doc.setFontSize(8);
+      doc.setTextColor(130);
+      doc.setFont('helvetica', 'normal');
+      doc.text(`Página ${i} de ${totalPages}`, pageWidth / 2, pageHeight - 8, { align: 'center' });
+    }
+
+    const idPart = informe.id_informe ? `#${informe.id_informe}_` : '';
+    const safeUnit = (informe.unidad || informe.nombre_de_la_unidad || informe.unidad_texto || 'Unidad')
+      .replace(/[^a-zA-Z0-9_-]+/g, '_');
+    doc.save(`Informe_Tecnico_${idPart}${safeUnit}_${fechaStr}.pdf`);
+  }
+
+  generatePresupuestoIndependientePDF(presupuesto: Presupuesto): void {
+    const doc = new jsPDF();
+    const pageWidth = doc.internal.pageSize.width;
+    const pageHeight = doc.internal.pageSize.height;
+    const marginX = 15;
+    const usableWidth = pageWidth - marginX * 2;
+
+    const fechaStr = this.formatDate(presupuesto.fecha || new Date());
+    const unidadLabel = presupuesto.unidad && presupuesto.nombre_de_la_unidad
+      ? `${presupuesto.unidad} - ${presupuesto.nombre_de_la_unidad}`
+      : (presupuesto.nombre_de_la_unidad || presupuesto.unidad_texto || presupuesto.unidad || (presupuesto.id_unidad != null ? `Unidad #${presupuesto.id_unidad}` : 'Sin especificar'));
+
+    const moneda = presupuesto.moneda === 'U$S' ? 'U$S' : '$U';
+    const monedaNombre = moneda === 'U$S' ? 'Dólares (U$S)' : 'Pesos ($U)';
+    const formatMoney = (value: number): string =>
+      `${moneda} ${Number(value || 0).toLocaleString('es-UY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+    // Encabezado Institucional (mismo formato y logo que Informe Técnico)
+    const startY = this.addInstitutionalHeader(doc, 'PRESUPUESTO');
+
+    // Metadatos en esquina superior derecha
+    doc.setFontSize(9.5);
+    doc.setTextColor(100);
+    doc.setFont('helvetica', 'normal');
+    doc.text(`Fecha: ${fechaStr}`, pageWidth - marginX, 10, { align: 'right' });
+    if (presupuesto.sala) {
+      doc.text(`Sala: ${presupuesto.sala}`, pageWidth - marginX, 15, { align: 'right' });
+    }
+    if (presupuesto.id_presupuesto) {
+      doc.text(`Presupuesto Nro.: #${presupuesto.id_presupuesto}`, pageWidth - marginX, 20, { align: 'right' });
+    }
+    if (presupuesto.id_informe) {
+      doc.text(`Ref. Informe Técnico: #${presupuesto.id_informe}`, pageWidth - marginX, 25, { align: 'right' });
+    }
+
+    let currentY = startY + 6;
+
+    // 1. DATOS GENERALES
+    doc.setFontSize(11);
+    doc.setTextColor(26, 58, 143);
+    doc.setFont('helvetica', 'bold');
+    doc.text('1. DATOS GENERALES', marginX, currentY);
+    doc.setDrawColor(26, 58, 143);
+    doc.setLineWidth(0.35);
+    doc.line(marginX, currentY + 2, pageWidth - marginX, currentY + 2);
+
+    currentY += 9;
+    doc.setFontSize(10);
+    doc.setTextColor(0);
+
+    doc.setFont('helvetica', 'bold');
+    doc.text('Unidad:', marginX, currentY);
+    doc.setFont('helvetica', 'normal');
+    const unidadWrapped = doc.splitTextToSize(unidadLabel, usableWidth - 28);
+    doc.text(unidadWrapped, marginX + 28, currentY);
+    currentY += Math.max(7, unidadWrapped.length * 5.2 + 2);
+
+    doc.setFont('helvetica', 'bold');
+    doc.text('Fecha de Confección:', marginX, currentY);
+    doc.setFont('helvetica', 'normal');
+    doc.text(fechaStr, marginX + 42, currentY);
+
+    doc.setFont('helvetica', 'bold');
+    doc.text('Sala:', 115, currentY);
+    doc.setFont('helvetica', 'normal');
+    doc.text(presupuesto.sala || '-', 128, currentY);
+    currentY += 7;
+
+    doc.setFont('helvetica', 'bold');
+    doc.text('Técnico Responsable:', marginX, currentY);
+    doc.setFont('helvetica', 'normal');
+    doc.text(presupuesto.tecnico_responsable || 'Sin asignar', marginX + 42, currentY);
+
+    doc.setFont('helvetica', 'bold');
+    doc.text('Moneda:', 115, currentY);
+    doc.setFont('helvetica', 'normal');
+    doc.text(monedaNombre, 134, currentY);
+    currentY += 11;
+
+    let sectionNumber = 2;
+
+    // DESCRIPCIÓN / CONCEPTO A PRESUPUESTAR (antes del detalle de elementos)
+    if (presupuesto.descripcion && presupuesto.descripcion.trim()) {
+      if (currentY > pageHeight - 40) {
+        doc.addPage();
+        currentY = 22;
+      }
+      doc.setFontSize(11);
+      doc.setTextColor(26, 58, 143);
+      doc.setFont('helvetica', 'bold');
+      doc.text(`${sectionNumber}. DESCRIPCIÓN / CONCEPTO A PRESUPUESTAR`, marginX, currentY);
+      doc.setDrawColor(26, 58, 143);
+      doc.setLineWidth(0.35);
+      doc.line(marginX, currentY + 2, pageWidth - marginX, currentY + 2);
+
+      currentY += 8;
+      doc.setFontSize(10);
+      doc.setTextColor(0);
+      doc.setFont('helvetica', 'normal');
+      currentY = this.renderMultilineTextWithPagination(
+        doc,
+        presupuesto.descripcion.trim(),
+        marginX,
+        currentY,
+        usableWidth,
+        5.5
+      );
+      currentY += 7;
+      sectionNumber++;
+    }
+
+    // DETALLE DE ELEMENTOS A COTIZAR
+    if (currentY > pageHeight - 45) {
+      doc.addPage();
+      currentY = 22;
+    }
+    doc.setFontSize(11);
+    doc.setTextColor(26, 58, 143);
+    doc.setFont('helvetica', 'bold');
+    doc.text(`${sectionNumber}. DETALLE DE ELEMENTOS A COTIZAR`, marginX, currentY);
+    doc.setDrawColor(26, 58, 143);
+    doc.setLineWidth(0.35);
+    doc.line(marginX, currentY + 2, pageWidth - marginX, currentY + 2);
+    sectionNumber++;
+
+    const items = presupuesto.items || [];
+    const totalCalculado = items.reduce((acc, it) => {
+      const qty = Number(it.cantidad) || 0;
+      const cost = Number(it.costo_unitario) || 0;
+      return acc + qty * cost;
+    }, 0);
+    const totalFinal = items.length > 0 ? totalCalculado : Number(presupuesto.total || 0);
+
+    const tableBody = items.map(it => {
+      const qty = Number(it.cantidad) || 0;
+      const cost = Number(it.costo_unitario) || 0;
+      const sub = qty * cost;
+      return [
+        it.descripcion || '-',
+        String(qty),
+        formatMoney(cost),
+        formatMoney(sub)
+      ];
+    });
+
+    autoTable(doc, {
+      startY: currentY + 6,
+      head: [['Elemento / Descripción', 'Cant.', 'Costo Unit.', 'Subtotal']],
+      body: tableBody,
+      theme: 'grid',
+      headStyles: { fillColor: [26, 58, 143], textColor: [255, 255, 255], fontStyle: 'bold' },
+      styles: { fontSize: 9.5, cellPadding: 3.5, valign: 'middle' },
+      columnStyles: {
+        0: { cellWidth: 94 },
+        1: { cellWidth: 18, halign: 'center' },
+        2: { cellWidth: 34, halign: 'right' },
+        3: { cellWidth: 34, halign: 'right' }
+      },
+      margin: { top: 20, bottom: 22, left: marginX, right: marginX },
+      pageBreak: 'auto'
+    });
+
+    currentY = (doc as any).lastAutoTable.finalY + 9;
+
+    // Total del Presupuesto
+    if (currentY + 14 > pageHeight - 20) {
+      doc.addPage();
+      currentY = 24;
+    }
+    doc.setFontSize(12);
+    doc.setTextColor(26, 58, 143);
+    doc.setFont('helvetica', 'bold');
+    doc.text(`COSTO TOTAL DEL PRESUPUESTO: ${formatMoney(totalFinal)}`, pageWidth - marginX, currentY, { align: 'right' });
+    currentY += 11;
+
+    // OBSERVACIONES (si existen)
+    if (presupuesto.observaciones && presupuesto.observaciones.trim()) {
+      if (currentY > pageHeight - 40) {
+        doc.addPage();
+        currentY = 22;
+      }
+      doc.setFontSize(11);
+      doc.setTextColor(26, 58, 143);
+      doc.setFont('helvetica', 'bold');
+      doc.text(`${sectionNumber}. OBSERVACIONES`, marginX, currentY);
+      doc.setDrawColor(26, 58, 143);
+      doc.setLineWidth(0.35);
+      doc.line(marginX, currentY + 2, pageWidth - marginX, currentY + 2);
+
+      currentY += 8;
+      doc.setFontSize(10);
+      doc.setTextColor(0);
+      doc.setFont('helvetica', 'normal');
+      currentY = this.renderMultilineTextWithPagination(
+        doc,
+        presupuesto.observaciones.trim(),
+        marginX,
+        currentY,
+        usableWidth,
+        5.5
+      );
+    }
+
+    // Firma del Técnico Responsable al final (última página)
+    if (currentY + 38 > pageHeight - 16) {
+      doc.addPage();
+      currentY = 30;
+    }
+    const sigY = Math.max(currentY + 22, pageHeight - 38);
+    doc.setDrawColor(0);
+    doc.setLineWidth(0.3);
+    doc.line(pageWidth / 2 - 35, sigY, pageWidth / 2 + 35, sigY);
+    doc.setFontSize(10);
+    doc.setTextColor(0);
+    doc.setFont('helvetica', 'bold');
+    doc.text('Firma Técnico Responsable', pageWidth / 2, sigY + 5, { align: 'center' });
+    doc.setFont('helvetica', 'normal');
+    doc.text(presupuesto.tecnico_responsable || '', pageWidth / 2, sigY + 10, { align: 'center' });
+    if (presupuesto.sala) {
+      doc.setFontSize(9);
+      doc.setTextColor(90);
+      doc.text(presupuesto.sala, pageWidth / 2, sigY + 15, { align: 'center' });
+    }
+
+    // Numeración de páginas
+    const totalPages = doc.getNumberOfPages();
+    for (let i = 1; i <= totalPages; i++) {
+      doc.setPage(i);
+      doc.setFontSize(8);
+      doc.setTextColor(130);
+      doc.setFont('helvetica', 'normal');
+      doc.text(`Página ${i} de ${totalPages}`, pageWidth / 2, pageHeight - 8, { align: 'center' });
+    }
+
+    const idPart = presupuesto.id_presupuesto ? `#${presupuesto.id_presupuesto}_` : '';
+    const safeUnit = (presupuesto.unidad || presupuesto.nombre_de_la_unidad || presupuesto.unidad_texto || 'Unidad')
+      .replace(/[^a-zA-Z0-9_-]+/g, '_');
+    doc.save(`Presupuesto_${idPart}${safeUnit}_${fechaStr}.pdf`);
   }
 
   generateLoanedByUnitPDF(groupedData: any[]): void {

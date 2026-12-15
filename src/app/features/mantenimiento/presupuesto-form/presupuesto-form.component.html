@@ -1,0 +1,347 @@
+<div class="dashboard-container">
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+        <div class="sidebar-header">
+            <img src="/logo.png" alt="Logo" class="mini-logo" />
+            <div class="header-text">
+                <h2>{{ salaName || 'Mantenimiento' }}</h2>
+                <p>Presupuesto</p>
+            </div>
+        </div>
+
+        <nav class="nav-menu">
+            <button class="nav-item active" type="button">
+                <span class="icon">💰</span> {{ isEditing ? 'Editar Presupuesto' : 'Nuevo Presupuesto' }}
+            </button>
+
+            @if (formModel.id_informe) {
+            <button class="nav-item" type="button" (click)="goToLinkedInforme()">
+                <span class="icon">📝</span> Ver Informe #{{ formModel.id_informe }}
+            </button>
+            }
+
+            <div class="nav-divider"></div>
+
+            <button class="btn-switch-panel" type="button" (click)="goBack()">
+                <span class="icon">⬅</span> Volver
+            </button>
+            <button class="btn-logout" type="button" (click)="logout()">
+                <span class="icon">🚪</span> Cerrar Sesión
+            </button>
+        </nav>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+        <header class="content-header">
+            <div class="header-left">
+                <button class="btn-back" type="button" (click)="goBack()">
+                    <span>⬅</span> Volver
+                </button>
+                <div class="header-titles">
+                    <h1>{{ isEditing ? 'Presupuesto #' + presupuestoId : 'Nuevo Presupuesto' }}</h1>
+                    <p class="header-subtitle">
+                        {{ salaName }}
+                        @if (formModel.id_informe) {
+                        · Vinculado al Informe Técnico #{{ formModel.id_informe }}
+                        } @else {
+                        · Presupuesto independiente
+                        }
+                    </p>
+                </div>
+            </div>
+
+            <div class="user-info" (click)="onProfileClick()" title="Mi Perfil">
+                <div class="avatar">{{ (profile.username || auth.getUserName() || 'T').charAt(0).toUpperCase() }}</div>
+                <div class="details">
+                    <span class="username">{{ profile.username || auth.getUserName() }}</span>
+                    <span class="role">{{ profile.oficina || salaName }}</span>
+                </div>
+            </div>
+        </header>
+
+        @if (loading) {
+        <div class="loader-container">
+            <div class="spinner"></div>
+            <p>Cargando presupuesto...</p>
+        </div>
+        } @else if (errorMessage) {
+        <div class="error-card">
+            <p>⚠️ {{ errorMessage }}</p>
+            <button class="btn-secondary" type="button" (click)="goBack()">Volver</button>
+        </div>
+        } @else {
+        <form class="report-form-card" (ngSubmit)="savePresupuesto(false)">
+            @if (formModel.id_informe) {
+            <div class="linked-informe-banner">
+                <span>🔗 Este presupuesto está vinculado al <strong>Informe Técnico #{{ formModel.id_informe }}</strong>.</span>
+                <button type="button" class="btn-link-informe" (click)="goToLinkedInforme()">
+                    📝 Ir al Informe Técnico
+                </button>
+            </div>
+            }
+
+            <!-- Fila 1: Fecha, Unidad/Lugar y Técnico Responsable -->
+            <div class="form-grid-top">
+                <div class="form-group">
+                    <label for="fechaPresInput">Fecha de Confección *</label>
+                    <input
+                        id="fechaPresInput"
+                        name="fecha"
+                        type="date"
+                        [(ngModel)]="formModel.fecha"
+                        required
+                        class="form-control" />
+                </div>
+
+                <div class="form-group unidad-autocomplete-group" #unidadBox>
+                    <label for="unidadPresInput">Unidad / Lugar *</label>
+                    <div class="autocomplete-wrapper">
+                        <input
+                            id="unidadPresInput"
+                            name="unidadSearch"
+                            type="text"
+                            [(ngModel)]="unidadSearchText"
+                            (focus)="onUnidadFocus()"
+                            (input)="onUnidadInput()"
+                            (keydown.enter)="onUnidadEnter($event)"
+                            (keydown.escape)="showUnidadDropdown = false"
+                            [placeholder]="loadingUnidades ? 'Cargando unidades...' : 'Buscá una unidad o escribí un lugar manualmente...'"
+                            autocomplete="off"
+                            class="form-control"
+                            [class.is-valid-selection]="!!selectedUnidad" />
+
+                        @if (unidadSearchText) {
+                        <button
+                            type="button"
+                            class="btn-clear-unit"
+                            (click)="clearUnidad()"
+                            title="Limpiar unidad">
+                            ✕
+                        </button>
+                        }
+
+                        @if (showUnidadDropdown && !loadingUnidades) {
+                        <ul class="unidad-dropdown">
+                            @for (u of filteredUnidades; track u.codigo_unidad) {
+                            <li (click)="selectUnidad(u)">
+                                <span class="u-code">{{ u.unidad }}</span>
+                                <span class="u-name">{{ u.nombre_de_la_unidad }}</span>
+                            </li>
+                            } @empty {
+                            <li class="no-results">
+                                Sin coincidencias en el catálogo. Podés continuar usando el texto escrito como unidad o lugar manual.
+                            </li>
+                            }
+                            @if (unidadSearchText.trim() && !selectedUnidad) {
+                            <li class="manual-option" (click)="useManualUnidad()">
+                                <span>✏️</span>
+                                <span>Usar <strong>"{{ unidadSearchText.trim() }}"</strong> como unidad / lugar manual</span>
+                            </li>
+                            }
+                        </ul>
+                        }
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="tecnicoPresInput">Técnico Responsable *</label>
+                    <input
+                        id="tecnicoPresInput"
+                        name="tecnico_responsable"
+                        type="text"
+                        [(ngModel)]="formModel.tecnico_responsable"
+                        placeholder="Grado y nombre del técnico responsable..."
+                        required
+                        class="form-control" />
+                </div>
+            </div>
+
+            <!-- Selector de Moneda -->
+            <div class="currency-bar">
+                <div class="currency-label">
+                    <strong>Moneda del Presupuesto *</strong>
+                    <small>Seleccioná la moneda en la que se expresarán todos los costos y el total</small>
+                </div>
+                <div class="currency-toggle">
+                    <button
+                        type="button"
+                        class="currency-btn"
+                        [class.active]="formModel.moneda === '$U'"
+                        (click)="setMoneda('$U')">
+                        $U · Pesos Uruguayos
+                    </button>
+                    <button
+                        type="button"
+                        class="currency-btn"
+                        [class.active]="formModel.moneda === 'U$S'"
+                        (click)="setMoneda('U$S')">
+                        U$S · Dólares
+                    </button>
+                </div>
+            </div>
+
+            <!-- Descripción de lo que se va a presupuestar (antes del detalle) -->
+            <div class="form-group">
+                <label for="descPresInput">Descripción / Concepto a Presupuestar</label>
+                <textarea
+                    id="descPresInput"
+                    name="descripcion"
+                    [(ngModel)]="formModel.descripcion"
+                    rows="3"
+                    placeholder="Describí brevemente qué trabajo, reparación o adquisición se está presupuestando..."
+                    class="form-control textarea-small"></textarea>
+            </div>
+
+            <!-- Sección: Elementos a Cotizar -->
+            <div class="items-section">
+                <h3 class="section-subtitle">Elementos a Cotizar</h3>
+
+                <div class="add-item-grid">
+                    <div class="form-group">
+                        <label for="newItemDesc">Elemento / Descripción *</label>
+                        <input
+                            id="newItemDesc"
+                            name="newItemDesc"
+                            type="text"
+                            [(ngModel)]="newItem.descripcion"
+                            (keydown.enter)="$event.preventDefault(); addItem()"
+                            placeholder="Ej. Cable UTP Cat 6, Fuente 12V, Batería..."
+                            class="form-control" />
+                    </div>
+                    <div class="form-group">
+                        <label for="newItemQty">Cantidad *</label>
+                        <input
+                            id="newItemQty"
+                            name="newItemQty"
+                            type="number"
+                            min="1"
+                            step="1"
+                            [(ngModel)]="newItem.cantidad"
+                            (keydown.enter)="$event.preventDefault(); addItem()"
+                            class="form-control" />
+                    </div>
+                    <div class="form-group">
+                        <label for="newItemCost">Costo Unit. ({{ formModel.moneda }}) *</label>
+                        <input
+                            id="newItemCost"
+                            name="newItemCost"
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            [(ngModel)]="newItem.costo_unitario"
+                            (keydown.enter)="$event.preventDefault(); addItem()"
+                            class="form-control" />
+                    </div>
+                    <div class="form-group">
+                        <label>&nbsp;</label>
+                        <button type="button" class="btn-add-item" (click)="addItem()">
+                            ➕ Agregar
+                        </button>
+                    </div>
+                </div>
+
+                <div class="items-table-wrapper">
+                    <table class="items-table">
+                        <thead>
+                            <tr>
+                                <th>Elemento / Descripción</th>
+                                <th class="col-qty">Cantidad</th>
+                                <th class="col-cost">Costo Unit. ({{ formModel.moneda }})</th>
+                                <th class="col-sub">Subtotal ({{ formModel.moneda }})</th>
+                                <th class="col-act"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @for (item of formModel.items; track $index) {
+                            <tr>
+                                <td>
+                                    <input
+                                        type="text"
+                                        [name]="'desc_' + $index"
+                                        [(ngModel)]="item.descripcion"
+                                        class="inline-input" />
+                                </td>
+                                <td class="col-qty">
+                                    <input
+                                        type="number"
+                                        min="1"
+                                        step="1"
+                                        [name]="'qty_' + $index"
+                                        [(ngModel)]="item.cantidad"
+                                        class="inline-input num-input" />
+                                </td>
+                                <td class="col-cost">
+                                    <input
+                                        type="number"
+                                        min="0"
+                                        step="0.01"
+                                        [name]="'cost_' + $index"
+                                        [(ngModel)]="item.costo_unitario"
+                                        class="inline-input num-input" />
+                                </td>
+                                <td class="col-sub">
+                                    <strong>{{ formModel.moneda }} {{ formatAmount(getItemSubtotal(item)) }}</strong>
+                                </td>
+                                <td class="col-act">
+                                    <button
+                                        type="button"
+                                        class="btn-remove-item"
+                                        (click)="removeItem($index)"
+                                        title="Quitar elemento">
+                                        🗑️
+                                    </button>
+                                </td>
+                            </tr>
+                            } @empty {
+                            <tr>
+                                <td colspan="5" class="empty-msg">
+                                    Todavía no agregaste elementos al presupuesto. Usá los campos de arriba y pulsá "Agregar".
+                                </td>
+                            </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Total del Presupuesto -->
+                <div class="total-banner">
+                    <span class="total-label">COSTO TOTAL DEL PRESUPUESTO</span>
+                    <span class="total-value">{{ formModel.moneda }} {{ formatAmount(presupuestoTotal) }}</span>
+                </div>
+            </div>
+
+            <!-- Observaciones opcionales -->
+            <div class="form-group">
+                <label for="obsPresInput">Observaciones (opcional)</label>
+                <textarea
+                    id="obsPresInput"
+                    name="observaciones"
+                    [(ngModel)]="formModel.observaciones"
+                    rows="3"
+                    placeholder="Notas adicionales, validez del presupuesto o aclaraciones..."
+                    class="form-control textarea-small"></textarea>
+            </div>
+
+            <!-- Barra de acciones -->
+            <div class="form-actions">
+                <button type="button" class="btn-secondary" (click)="goBack()" [disabled]="saving">
+                    Cancelar / Volver
+                </button>
+
+                <div class="actions-right">
+                    <button type="button" class="btn-pdf" (click)="printPdfOnly()" [disabled]="saving">
+                        <span>📄</span> Imprimir PDF
+                    </button>
+                    <button type="submit" class="btn-save" [disabled]="saving">
+                        <span>💾</span> {{ saving ? 'Guardando...' : (isEditing ? 'Guardar Cambios' : 'Guardar Presupuesto') }}
+                    </button>
+                    <button type="button" class="btn-save-pdf" (click)="savePresupuesto(true)" [disabled]="saving">
+                        <span>🖨️</span> {{ saving ? 'Procesando...' : 'Guardar e Imprimir PDF' }}
+                    </button>
+                </div>
+            </div>
+        </form>
+        }
+    </main>
+</div>

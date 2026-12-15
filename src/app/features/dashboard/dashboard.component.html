@@ -4,26 +4,24 @@
         <div class="sidebar-header">
             <img src="logo.png" alt="Logo" class="mini-logo" />
             <div class="header-text">
-               <h2>Bn. Com. N° 2</h2>
-                <p>Programa</p>
+                <h2>Bn. Com. N° 2</h2>
+                <p>Inspecciones</p>
             </div>
         </div>
 
         <nav class="nav-menu">
-            <button class="nav-item" [class.active]="activeView === 'informe'" (click)="switchView('informe')">
-                <span class="icon">📊</span> Ver Informe
+            <button class="nav-item active" type="button">
+                <span class="icon">📋</span> Inspecciones por Unidad
             </button>
-            <button class="nav-item" [class.active]="activeView === 'componentes'" (click)="switchView('componentes')">
-                <span class="icon">🔌</span> Componentes
+
+            @if (canEdit) {
+            <button class="nav-item" type="button" (click)="openActaModal('BAJA')">
+                <span class="icon">📑</span> Confeccionar Acta
             </button>
-            <button class="nav-item" [class.active]="activeView === 'equipos'" (click)="switchView('equipos')">
-                <span class="icon">💻</span> Equipos
-            </button>
-            <button class="nav-item" [class.active]="activeView === 'unidades'" (click)="switchView('unidades')">
-                <span class="icon">🏢</span> Unidades
-            </button>
+            }
+
             <div class="nav-divider"></div>
-       
+
             @if (auth.isJefatura() || auth.isSuperAdmin()) {
             <button class="btn-switch-panel" (click)="goToSelector()">
                 <span class="icon">🔀</span> Cambiar Oficina
@@ -33,320 +31,799 @@
                 <span class="icon">⬅</span> Cerrar Sesión
             </button>
         </nav>
-        
-       
     </aside>
 
     <!-- Main Content -->
     <main class="main-content">
         <header class="content-header">
-            <h1>{{ activeView | titlecase }}</h1>
+            <div class="header-title-group">
+                <h1>Inspecciones</h1>
+                @if (!canEdit) {
+                <span class="permission-pill readonly" title="Tu oficina solo tiene permisos de consulta en Inspecciones">
+                    👁️ Solo lectura
+                </span>
+                }
+            </div>
             <div class="user-info" (click)="onProfileClick()" title="Mi Perfil">
-                <span> {{ profile.username }}</span>
-                <div class="avatar">{{ profile.username ? profile.username.charAt(0).toUpperCase() : '' }}</div>
+                <span>{{ profile.username || auth.getUserName() }}</span>
+                <div class="avatar">{{ (profile.username || auth.getUserName() || 'U').charAt(0).toUpperCase() }}</div>
             </div>
         </header>
 
         <div class="content-body">
+            <!-- Filtros de búsqueda: Unidad y Nro. de Serie -->
+            <div class="welcome-card search-card">
+                <h3>Filtros de Búsqueda</h3>
+                <p>Seleccioná una unidad o buscá un equipo directamente por su número de serie.</p>
+
+                <div class="filters-grid">
+                    <!-- Filtro por Unidad -->
+                    <div class="filter-field">
+                        <label class="filter-label">Unidad</label>
+                        <div class="search-box" #unitSearchBox>
+                            <input
+                                type="text"
+                                [(ngModel)]="searchText"
+                                (focus)="onUnitSearchFocus()"
+                                (input)="onUnitSearchInput()"
+                                (keydown.escape)="showUnitDropdown = false"
+                                [placeholder]="loadingUnidades ? 'Cargando unidades...' : 'Buscar o seleccionar unidad por nombre o código...'"
+                                class="search-input"
+                                autocomplete="off" />
+
+                            @if (showUnitDropdown && !loadingUnidades) {
+                            <ul class="search-results">
+                                @for (u of filteredUnidades; track u.codigo_unidad) {
+                                <li (click)="selectUnidad(u)">
+                                    <strong>{{ u.unidad }}</strong> - {{ u.nombre_de_la_unidad }}
+                                </li>
+                                } @empty {
+                                <li class="no-results">No se encontraron unidades</li>
+                                }
+                            </ul>
+                            }
+                        </div>
+                    </div>
+
+                    <!-- Filtro por Nro. de Serie -->
+                    <div class="filter-field">
+                        <label class="filter-label" for="serieSearchInput">Número de Serie</label>
+                        <div class="serie-search-box">
+                            <input
+                                id="serieSearchInput"
+                                type="text"
+                                [(ngModel)]="serieSearchText"
+                                (keyup.enter)="onSearchBySerie()"
+                                placeholder="Buscar equipo por número de serie..."
+                                class="search-input"
+                                autocomplete="off" />
+                            @if (serieSearchText || activeSerieFilter) {
+                            <button
+                                type="button"
+                                class="btn-clear-inline"
+                                (click)="clearSerieFilter()"
+                                title="Limpiar número de serie">
+                                ✕
+                            </button>
+                            }
+                            <button
+                                type="button"
+                                class="btn-serie-search"
+                                (click)="onSearchBySerie()"
+                                [disabled]="loading">
+                                🔍 Buscar
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Estado inicial sin filtros activos -->
+            @if (!hasActiveFilter) {
+            <div class="empty-state-card">
+                <div class="empty-icon">🏛️</div>
+                <p>Seleccioná una unidad o buscá por número de serie en los filtros superiores para cargar la tabla de inspecciones.</p>
+            </div>
+            } @else {
+
+            <!-- Tarjeta de Unidad seleccionada / Búsqueda por Serie y acciones -->
+            <div class="selection-card animate-fade-in">
+                @if (selectedUnidad) {
+                <div class="selection-info">
+                    <div class="badge-icon">🏛️</div>
+                    <div class="text">
+                        <h4>{{ selectedUnidad.nombre_de_la_unidad }}</h4>
+                        <p>
+                            Código: <strong>{{ selectedUnidad.unidad }}</strong>
+                            @if (activeSerieFilter) {
+                            <span class="active-serie-tag">
+                                · Serie: <strong>{{ activeSerieFilter }}</strong>
+                                <button type="button" class="tag-remove" (click)="clearSerieFilter()" title="Quitar filtro de serie">✕</button>
+                            </span>
+                            }
+                        </p>
+                    </div>
+                </div>
+                } @else {
+                <div class="selection-info">
+                    <div class="badge-icon">🔎</div>
+                    <div class="text">
+                        <h4>Búsqueda por Nro. de Serie</h4>
+                        <p>Mostrando coincidencias para: <strong>{{ activeSerieFilter }}</strong></p>
+                    </div>
+                </div>
+                }
+
+                <div class="action-box">
+                    <div class="button-group">
+                        <button class="btn-clear" (click)="clearUnidad()" [disabled]="loading">
+                            <span class="icon">🧹</span> Limpiar
+                        </button>
+                        <button class="btn-tool" (click)="loadInspecciones()" [disabled]="loading">
+                            <span class="icon">🔄</span> Actualizar
+                        </button>
+                        @if (canEdit && selectedUnidad) {
+                        <button class="btn-tool btn-new" (click)="openCreateModal()" [disabled]="loading">
+                            <span class="icon">➕</span> Agregar Elemento
+                        </button>
+                        <button class="btn-tool btn-acta" (click)="openActaModal('BAJA')" [disabled]="loading">
+                            <span class="icon">📑</span> Acta Alta / Baja
+                        </button>
+                        }
+                        @if (selectedUnidad) {
+                        <button class="btn-download" (click)="downloadPdf()" [disabled]="loading">
+                            <span class="icon">📄</span> Descargar P. Equipo
+                        </button>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <!-- Loader / Error / Tabla -->
             @if (loading) {
             <div class="loader-container">
                 <div class="spinner"></div>
-                <p>Cargando datos institucionalmente...</p>
+                <p>Cargando inspecciones...</p>
+            </div>
+            } @else if (errorMessage) {
+            <div class="error-banner animate-fade-in">
+                <span>⚠️ {{ errorMessage }}</span>
+                <button class="btn-tool" (click)="loadInspecciones()">Reintentar</button>
             </div>
             } @else {
-
-            <!-- Vista: INFORME (Búscador y PDF) -->
-            @if (activeView === 'informe') {
-            <div class="report-section">
-                <div class="welcome-card search-card">
-                    <h3>Generar Informe Institucional</h3>
-                    <p>Busca una Unidad para obtener el desglose completo de equipos y componentes asociados.</p>
-
-                    <div class="search-box">
-                        <input type="text" [(ngModel)]="searchText" placeholder="Buscar unidad por nombre o código..."
-                            class="search-input" />
-                        @if (searchText && !selectedUnidad) {
-                        <ul class="search-results">
-                            @for (u of filteredUnidades; track u.codigo_unidad) {
-                            <li (click)="selectUnidad(u)">
-                                <strong>{{ u.unidad }}</strong> - {{ u.nombre_de_la_unidad }}
-                            </li>
-                            } @empty {
-                            <li class="no-results">No se encontraron unidades</li>
-                            }
-                        </ul>
-                        }
-                    </div>
-                </div>
-
-                @if (selectedUnidad) {
-                <div class="selection-card animate-fade-in">
-                    <div class="selection-info">
-                        <div class="badge-icon">🏛️</div>
-                        <div class="text">
-                            <h4>{{ selectedUnidad.nombre_de_la_unidad }}</h4>
-                            <p>Código: {{ selectedUnidad.unidad }} | Ámbito: {{ selectedUnidad.ambito || 'N/A' }}</p>
-                        </div>
-                    </div>
-
-                    <div class="action-box">
-                        <p>El informe incluirá todos los equipos vinculados y sus componentes técnicos.</p>
-                        <div class="button-group">
-                            <button class="btn-clear" (click)="clearSearch()">
-                                <span class="icon">🧹</span> Limpiar
-                            </button>
-                            <button class="btn-tool" (click)="onVerDatosCompletos()" [disabled]="loading">
-                                <span class="icon">👁️</span> Ver datos Completos
-                            </button>
-                            <button class="btn-download" (click)="downloadPdf()" [disabled]="loading">
-                                <span class="icon">📄</span>
-                                {{ loading ? 'Preparando...' : 'Descargar Informe PDF' }}
-                            </button>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- DETALLE DEL INFORME (Tabla de Equipos y Componentes) -->
-                @if (unidadAgrupada) {
-                <div class="detailed-report animate-fade-in">
-                    <div class="report-header">
-                        <h3>Detalle de Activos - {{ selectedUnidad.unidad }}</h3>
+            <div class="detailed-report animate-fade-in">
+                <div class="report-header">
+                    @if (selectedUnidad) {
+                    <h3>Tabla de Inspecciones - {{ selectedUnidad.unidad }}</h3>
+                    } @else {
+                    <h3>Resultados por Nro. de Serie: "{{ activeSerieFilter }}"</h3>
+                    }
+                    <div class="table-controls">
                         <div class="report-search">
-                            <input type="text" [(ngModel)]="reportSearchText"
-                                placeholder="Filtrar por Equipo, Componente o Serie..." class="report-filter-input" />
+                            <input
+                                type="text"
+                                [(ngModel)]="tableSearchText"
+                                placeholder="Filtrar por equipo, componente o nro. serie..."
+                                class="report-filter-input" />
                             <span class="search-icon">🔍</span>
                         </div>
-                    </div>
-
-                    @for (eq of filteredReportData; track eq.codigo_equipo) {
-                    <div class="equipo-group">
-                        <div class="equipo-header">
-                            <span class="eq-icon">💻</span>
-                            <strong>Equipo:</strong> {{ eq.equipo }}
-                            <span class="eq-id">(ID: {{ eq.codigo_equipo }})</span>
+                        <div class="page-size-control">
+                            <label for="pageSizeSelect">Mostrar:</label>
+                            <select id="pageSizeSelect" [(ngModel)]="pageSize" (change)="onPageSizeChange()" class="page-size-select">
+                                <option [ngValue]="25">25</option>
+                                <option [ngValue]="50">50</option>
+                                <option [ngValue]="100">100</option>
+                                <option [ngValue]="0">Todos</option>
+                            </select>
                         </div>
+                    </div>
+                </div>
 
-                        <table class="nested-table">
-                            <thead>
-                                <tr>
-                                    <th>Componente</th>
-                                    <th>Serie</th>
-                                    <th>Cant.</th>
-                                    <th>Nro_alta</th>
-                                    <th class="actions-col">Acciones</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @for (comp of eq.componentes; track comp.codigo_componente) {
-                                <tr>
-                                    <td>{{ comp.componente }}</td>
-                                    <td>{{ comp.serie || '-' }}</td>
-                                    <td><span class="badge" [attr.data-status]="comp.estado">{{ comp.total }}</span>
+                <div class="table-responsive">
+                    <table class="data-table grouped-table">
+                        <thead>
+                            <tr>
+                                @if (!selectedUnidad) {
+                                <th class="unidad-col">Unidad</th>
+                                }
+                                <th class="equipo-col">Equipo</th>
+                                <th>Componente</th>
+                                <th>Nro. Serie</th>
+                                <th class="qty-col">Cantidad</th>
+                                @if (canEdit) {
+                                <th class="actions-col">Acciones</th>
+                                }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @for (group of paginatedGroups; track group.groupKey) {
+                                @for (item of group.items; track item.id; let isFirst = $first; let isLast = $last) {
+                                <tr [class.group-start]="isFirst" [class.group-end]="isLast">
+                                    @if (!selectedUnidad && isFirst) {
+                                    <td class="unidad-cell" [attr.rowspan]="group.items.length">
+                                        <button
+                                            type="button"
+                                            class="btn-unit-link"
+                                            (click)="selectUnidadById(group.id_unidad)"
+                                            title="Ver todos los equipos de esta unidad">
+                                            🏛️ {{ group.unidadLabel }}
+                                        </button>
                                     </td>
-                                    <td>{{ comp.Nro_alta || '-' }}</td>
+                                    }
+                                    @if (isFirst) {
+                                    <td class="equipo-cell" [attr.rowspan]="group.items.length">
+                                        <strong>{{ group.equipo }}</strong>
+                                    </td>
+                                    }
+                                    <td>{{ item.componente }}</td>
+                                    <td>{{ item.nro_serie || '-' }}</td>
+                                    <td class="qty-cell">
+                                        <span class="badge qty-badge">{{ item.cantidad }}</span>
+                                    </td>
+                                    @if (canEdit) {
                                     <td class="actions-cell">
-                                        <button class="btn-action edit" (click)="onEdit(comp, 'componentes')"
-                                            title="Editar">✏️</button>
-                                        <button class="btn-action delete"
-                                            (click)="onDelete('componentes', comp.codigo_componente)"
-                                            title="Eliminar">🗑️</button>
+                                        <button class="btn-action edit" (click)="openEditModal(item)" title="Modificar">✏️</button>
+                                        <button class="btn-action delete" (click)="onDelete(item)" title="Eliminar">🗑️</button>
                                     </td>
-                                </tr>
-                                } @empty {
-                                <tr>
-                                    <td colspan="4" class="empty-msg">No se encontraron componentes que coincidan.</td>
+                                    }
                                 </tr>
                                 }
-                            </tbody>
-                        </table>
+                            } @empty {
+                            <tr>
+                                <td [attr.colspan]="(canEdit ? 5 : 4) + (!selectedUnidad ? 1 : 0)" class="empty-msg">
+                                    @if (tableSearchText) {
+                                    No se encontraron registros que coincidan con "{{ tableSearchText }}".
+                                    } @else if (activeSerieFilter) {
+                                    No se encontraron equipos con el número de serie "{{ activeSerieFilter }}".
+                                    } @else {
+                                    No hay registros de inspecciones cargados para esta unidad.
+                                    }
+                                </td>
+                            </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                @if (pageSize > 0 && groupedInspecciones.length > pageSize) {
+                <div class="pagination-bar">
+                    <span class="pagination-info">
+                        Página {{ currentPage }} de {{ totalPages }} ({{ groupedInspecciones.length }} equipos)
+                    </span>
+                    <div class="pagination-buttons">
+                        <button class="btn-page" (click)="prevPage()" [disabled]="currentPage === 1">← Anterior</button>
+                        <button class="btn-page" (click)="nextPage()" [disabled]="currentPage === totalPages">Siguiente →</button>
                     </div>
-                    } @empty {
-                    <div class="empty-results-card">
-                        <p>No se encontraron resultados para "{{ reportSearchText }}".</p>
-                    </div>
-                    }
                 </div>
                 }
-                }
             </div>
-            }
-
-            <!-- Vista: COMPONENTES -->
-            @if (activeView === 'componentes') {
-            <div class="view-toolbar">
-                <div class="toolbar-actions">
-                    <button class="btn-tool" (click)="onVerTodos()">
-                        <span class="icon">👁️</span> Ver todos
-                    </button>
-                    <button class="btn-tool btn-new" (click)="onNuevo()">
-                        <span class="icon">➕</span> Nuevo Componente
-                    </button>
-                </div>
-                <div class="toolbar-search">
-                    <input type="text" [(ngModel)]="viewSearchText.componentes" (keyup.enter)="onSearch()"
-                        placeholder="Buscar por nombre o serie..." class="tool-search-input" />
-                    <button class="btn-search-icon" (click)="onSearch()">🔍</button>
-                </div>
-            </div>
-
-            @if (showTable.componentes) {
-            <div class="table-card animate-fade-in">
-                <table class="data-table">
-                    <thead>
-                        <tr>
-                            <th>Código</th>
-                            <th>Componente</th>
-                            <th>Serie</th>
-                            <th>Estado</th>
-                            <th>Ubicación</th>
-                            <th class="actions-col">Acciones</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @for (c of filteredData; track c.codigo_componente) {
-                        <tr>
-                            <td>{{ c.codigo_componente }}</td>
-                            <td>{{ c.componente }}</td>
-                            <td>{{ c.serie }}</td>
-                            <td><span class="badge" [attr.data-status]="c.estado">{{ c.estado }}</span></td>
-                            <td>{{ c.ubicacion }}</td>
-                            <td class="actions-cell">
-                                <button class="btn-action edit" (click)="onEdit(c)" title="Editar">✏️</button>
-                                <button class="btn-action delete" (click)="onDelete('componentes', c.codigo_componente)"
-                                    title="Eliminar">🗑️</button>
-                            </td>
-                        </tr>
-                        } @empty {
-                        <tr>
-                            <td colspan="6" class="empty-msg">No se encontraron componentes.</td>
-                        </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-            } @else {
-            <div class="empty-state-card">
-                <div class="empty-icon">🔌</div>
-                <p>Pulsa "Ver todos" o realiza una búsqueda para mostrar los componentes.</p>
-            </div>
-            }
-            }
-
-            <!-- Vista: EQUIPOS -->
-            @if (activeView === 'equipos') {
-            <div class="view-toolbar">
-                <div class="toolbar-actions">
-                    <button class="btn-tool" (click)="onVerTodos()">
-                        <span class="icon">👁️</span> Ver todos
-                    </button>
-                    <button class="btn-tool btn-new" (click)="onNuevo()">
-                        <span class="icon">➕</span> Nuevo Equipo
-                    </button>
-                </div>
-                <div class="toolbar-search">
-                    <input type="text" [(ngModel)]="viewSearchText.equipos" (keyup.enter)="onSearch()"
-                        placeholder="Buscar por nombre..." class="tool-search-input" />
-                    <button class="btn-search-icon" (click)="onSearch()">🔍</button>
-                </div>
-            </div>
-
-            @if (showTable.equipos) {
-            <div class="table-card animate-fade-in">
-                <table class="data-table">
-                    <thead>
-                        <tr>
-                            <th>ID</th>
-                            <th>Nombre del Equipo</th>
-                            <th class="actions-col">Acciones</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @for (e of filteredData; track e.codigo_equipo) {
-                        <tr>
-                            <td>{{ e.codigo_equipo }}</td>
-                            <td>{{ e.equipo }}</td>
-                            <td class="actions-cell">
-                                <button class="btn-action edit" (click)="onEdit(e)" title="Editar">✏️</button>
-                                <button class="btn-action delete" (click)="onDelete('equipos', e.codigo_equipo)"
-                                    title="Eliminar">🗑️</button>
-                            </td>
-                        </tr>
-                        } @empty {
-                        <tr>
-                            <td colspan="3" class="empty-msg">No se encontraron equipos.</td>
-                        </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-            } @else {
-            <div class="empty-state-card">
-                <div class="empty-icon">💻</div>
-                <p>Pulsa "Ver todos" o realiza una búsqueda para mostrar los equipos.</p>
-            </div>
-            }
-            }
-
-            <!-- Vista: UNIDADES -->
-            @if (activeView === 'unidades') {
-            <div class="view-toolbar">
-                <div class="toolbar-actions">
-                    <button class="btn-tool" (click)="onVerTodos()">
-                        <span class="icon">👁️</span> Ver todos
-                    </button>
-                    <button class="btn-tool btn-new" (click)="onNuevo()">
-                        <span class="icon">➕</span> Nueva Unidad
-                    </button>
-                </div>
-                <div class="toolbar-search">
-                    <input type="text" [(ngModel)]="viewSearchText.unidades" (keyup.enter)="onSearch()"
-                        placeholder="Buscar por nombre o unidad..." class="tool-search-input" />
-                    <button class="btn-search-icon" (click)="onSearch()">🔍</button>
-                </div>
-            </div>
-
-            @if (showTable.unidades) {
-            <div class="table-card animate-fade-in">
-                <table class="data-table">
-                    <thead>
-                        <tr>
-                            <th>Código</th>
-                            <th>Unidad</th>
-                            <th>Nombre Institucional</th>
-                            <th>Ámbito</th>
-                            <th class="actions-col">Acciones</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @for (u of filteredData; track u.codigo_unidad) {
-                        <tr>
-                            <td>{{ u.codigo_unidad }}</td>
-                            <td>{{ u.unidad }}</td>
-                            <td>{{ u.nombre_de_la_unidad }}</td>
-                            <td>{{ u.ambito || 'N/A' }}</td>
-                            <td class="actions-cell">
-                                <button class="btn-action edit" (click)="onEdit(u)" title="Editar">✏️</button>
-                                <button class="btn-action delete" (click)="onDelete('unidades', u.codigo_unidad)"
-                                    title="Eliminar">🗑️</button>
-                            </td>
-                        </tr>
-                        } @empty {
-                        <tr>
-                            <td colspan="5" class="empty-msg">No se encontraron unidades.</td>
-                        </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-            } @else {
-            <div class="empty-state-card">
-                <div class="empty-icon">🏢</div>
-                <p>Pulsa "Ver todos" o realiza una búsqueda para mostrar las unidades.</p>
-            </div>
-            }
             }
 
             }
         </div>
     </main>
 </div>
+
+<!-- Modal Agregar / Modificar Inspección -->
+@if (showModal && canEdit) {
+<div class="modal-backdrop" (click)="closeModal()">
+    <div class="modal-card animate-fade-in" (click)="$event.stopPropagation()">
+        <div class="modal-header">
+            <h3>{{ isEditing ? 'Modificar Registro de Inspección' : 'Agregar Registro de Inspección' }}</h3>
+            <button class="btn-close-modal" (click)="closeModal()" [disabled]="saving" title="Cerrar">✕</button>
+        </div>
+
+        <form class="modal-form" (ngSubmit)="saveInspeccion()">
+            <div class="form-group">
+                <label for="unidadSelect">Unidad *</label>
+                <select
+                    id="unidadSelect"
+                    name="id_unidad"
+                    [(ngModel)]="formModel.id_unidad"
+                    required
+                    class="form-control">
+                    @for (u of unidades; track u.codigo_unidad) {
+                    <option [ngValue]="u.codigo_unidad">{{ u.unidad }} - {{ u.nombre_de_la_unidad }}</option>
+                    }
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="equipoInput">Equipo *</label>
+                <input
+                    id="equipoInput"
+                    name="equipo"
+                    type="text"
+                    [(ngModel)]="formModel.equipo"
+                    list="equiposSuggestions"
+                    placeholder="Nombre o modelo del equipo..."
+                    required
+                    class="form-control" />
+                <datalist id="equiposSuggestions">
+                    @for (eq of existingEquiposInUnidad; track eq) {
+                    <option [value]="eq"></option>
+                    }
+                </datalist>
+            </div>
+
+            <div class="form-group">
+                <label for="componenteInput">Componente *</label>
+                <input
+                    id="componenteInput"
+                    name="componente"
+                    type="text"
+                    [(ngModel)]="formModel.componente"
+                    placeholder="Nombre o descripción del componente..."
+                    required
+                    class="form-control" />
+            </div>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="nroSerieInput">Nro. Serie</label>
+                    <input
+                        id="nroSerieInput"
+                        name="nro_serie"
+                        type="text"
+                        [(ngModel)]="formModel.nro_serie"
+                        placeholder="Opcional (ej. S/N)"
+                        class="form-control" />
+                </div>
+
+                <div class="form-group">
+                    <label for="cantidadInput">Cantidad *</label>
+                    <input
+                        id="cantidadInput"
+                        name="cantidad"
+                        type="number"
+                        min="1"
+                        [(ngModel)]="formModel.cantidad"
+                        required
+                        class="form-control" />
+                </div>
+            </div>
+
+            <div class="modal-actions">
+                <button type="button" class="btn-clear" (click)="closeModal()" [disabled]="saving">
+                    Cancelar
+                </button>
+                <button type="submit" class="btn-download" [disabled]="saving">
+                    {{ saving ? 'Guardando...' : (isEditing ? 'Guardar Cambios' : 'Agregar') }}
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+}
+
+<!-- Modal Confección de Acta (Alta / Baja) -->
+@if (showActaModal && canEdit) {
+<div class="modal-backdrop" (click)="closeActaModal()">
+    <div class="modal-card modal-acta animate-fade-in" (click)="$event.stopPropagation()">
+        <div class="modal-header">
+            <div class="acta-header-info">
+                <h3>📑 Confección de Acta de {{ actaForm.tipo === 'ALTA' ? 'Alta' : 'Baja' }}</h3>
+                <span class="acta-step-badge">Paso {{ actaStep }} de 2</span>
+            </div>
+            <button class="btn-close-modal" (click)="closeActaModal()" [disabled]="savingActa" title="Cerrar">✕</button>
+        </div>
+
+        <!-- PASO 1: TIPO DE ACTA, UNIDAD Y MATERIALES -->
+        @if (actaStep === 1) {
+        <div class="acta-body">
+            <!-- Selector de Tipo de Acta -->
+            <div class="acta-type-selector">
+                <button
+                    type="button"
+                    class="acta-type-btn baja"
+                    [class.active]="actaForm.tipo === 'BAJA'"
+                    (click)="setActaTipo('BAJA')">
+                    <span class="type-icon">📉</span>
+                    <div class="type-text">
+                        <strong>Acta de Baja</strong>
+                        <small>Seleccionar material de la unidad para dar de baja</small>
+                    </div>
+                </button>
+                <button
+                    type="button"
+                    class="acta-type-btn alta"
+                    [class.active]="actaForm.tipo === 'ALTA'"
+                    (click)="setActaTipo('ALTA')">
+                    <span class="type-icon">📈</span>
+                    <div class="type-text">
+                        <strong>Acta de Alta</strong>
+                        <small>Cargar material nuevo para agregar a la unidad</small>
+                    </div>
+                </button>
+            </div>
+
+            <!-- Selector de Unidad -->
+            <div class="acta-unit-selector">
+                <div class="form-group">
+                    <label for="actaUnitFilter">Filtrar Unidad</label>
+                    <input
+                        id="actaUnitFilter"
+                        type="text"
+                        [(ngModel)]="actaUnidadFilterText"
+                        placeholder="Escribí para filtrar la lista de unidades..."
+                        class="form-control" />
+                </div>
+                <div class="form-group">
+                    <label for="actaUnidadSelect">Unidad *</label>
+                    <select
+                        id="actaUnidadSelect"
+                        [(ngModel)]="actaUnidadId"
+                        (ngModelChange)="onActaUnidadChange()"
+                        class="form-control">
+                        <option [ngValue]="0">-- Seleccioná una unidad --</option>
+                        @for (u of filteredActaUnidades; track u.codigo_unidad) {
+                        <option [ngValue]="u.codigo_unidad">{{ u.unidad }} - {{ u.nombre_de_la_unidad }}</option>
+                        }
+                    </select>
+                </div>
+            </div>
+
+            @if (!actaUnidadId) {
+            <div class="acta-empty-hint">
+                Seleccioná una unidad para {{ actaForm.tipo === 'BAJA' ? 'elegir los componentes a dar de baja' : 'cargar los componentes a dar de alta' }}.
+            </div>
+            } @else {
+
+            <!-- MODO BAJA: Seleccionar componentes existentes de la unidad -->
+            @if (actaForm.tipo === 'BAJA') {
+            <div class="acta-section-box">
+                <div class="acta-section-toolbar">
+                    <input
+                        type="text"
+                        [(ngModel)]="actaBajaSearch"
+                        placeholder="🔍 Buscar equipo, componente o nro. de serie..."
+                        class="form-control acta-search-input" />
+                    <div class="acta-bulk-actions">
+                        <button type="button" class="btn-mini" (click)="selectAllVisibleActaBaja(true)">Seleccionar visibles</button>
+                        <button type="button" class="btn-mini" (click)="selectAllVisibleActaBaja(false)">Limpiar</button>
+                    </div>
+                </div>
+
+                @if (loadingActaItems) {
+                <div class="acta-loader">Cargando componentes de la unidad...</div>
+                } @else {
+                <div class="acta-items-table-wrapper">
+                    <table class="acta-table">
+                        <thead>
+                            <tr>
+                                <th class="chk-col"></th>
+                                <th>Equipo</th>
+                                <th>Componente (Material)</th>
+                                <th>Nro. Serie</th>
+                                <th class="num-col">Disp.</th>
+                                <th class="num-col">Cant. Baja</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @for (item of filteredActaBajaItems; track item.id) {
+                            <tr
+                                [class.selected-row]="item.id != null && actaSelectedBajaMap[item.id]?.selected"
+                                (click)="toggleActaBajaItem(item)">
+                                <td class="chk-col" (click)="$event.stopPropagation()">
+                                    <input
+                                        type="checkbox"
+                                        [checked]="item.id != null && actaSelectedBajaMap[item.id]?.selected"
+                                        (change)="toggleActaBajaItem(item)" />
+                                </td>
+                                <td><strong>{{ item.equipo }}</strong></td>
+                                <td>{{ item.componente }}</td>
+                                <td>{{ item.nro_serie || '-' }}</td>
+                                <td class="num-col">{{ item.cantidad }}</td>
+                                <td class="num-col" (click)="$event.stopPropagation()">
+                                    @if (item.id != null && actaSelectedBajaMap[item.id]?.selected) {
+                                    <input
+                                        type="number"
+                                        min="1"
+                                        [max]="item.cantidad"
+                                        [(ngModel)]="actaSelectedBajaMap[item.id].cantidad"
+                                        class="qty-mini-input" />
+                                    } @else {
+                                    <span class="muted-dash">-</span>
+                                    }
+                                </td>
+                            </tr>
+                            } @empty {
+                            <tr>
+                                <td colspan="6" class="empty-msg">No hay componentes disponibles en esta unidad.</td>
+                            </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                }
+            </div>
+            }
+
+            <!-- MODO ALTA: Cargar componentes a agregar a la unidad -->
+            @if (actaForm.tipo === 'ALTA') {
+            <div class="acta-section-box">
+                <div class="alta-add-grid">
+                    <div class="form-group">
+                        <label>Equipo *</label>
+                        <input
+                            type="text"
+                            [(ngModel)]="actaNewAltaItem.equipo"
+                            list="actaEquiposSuggestions"
+                            placeholder="Ej. Radio PRC..."
+                            class="form-control" />
+                        <datalist id="actaEquiposSuggestions">
+                            @for (eq of actaExistingEquipos; track eq) {
+                            <option [value]="eq"></option>
+                            }
+                        </datalist>
+                    </div>
+                    <div class="form-group">
+                        <label>Componente (Material) *</label>
+                        <input
+                            type="text"
+                            [(ngModel)]="actaNewAltaItem.componente"
+                            placeholder="Ej. Transceptor, Antena..."
+                            class="form-control" />
+                    </div>
+                    <div class="form-group">
+                        <label>Nro. Serie</label>
+                        <input
+                            type="text"
+                            [(ngModel)]="actaNewAltaItem.nro_serie"
+                            placeholder="Opcional"
+                            class="form-control" />
+                    </div>
+                    <div class="form-group">
+                        <label>Cant. *</label>
+                        <input
+                            type="number"
+                            min="1"
+                            [(ngModel)]="actaNewAltaItem.cantidad"
+                            class="form-control" />
+                    </div>
+                    <div class="form-group alta-add-btn-wrap">
+                        <label>&nbsp;</label>
+                        <button type="button" class="btn-tool btn-new" (click)="addActaAltaItem()">
+                            ➕ Agregar
+                        </button>
+                    </div>
+                </div>
+
+                <div class="acta-items-table-wrapper">
+                    <table class="acta-table">
+                        <thead>
+                            <tr>
+                                <th>Equipo</th>
+                                <th>Componente (Material)</th>
+                                <th>Nro. Serie</th>
+                                <th class="num-col">Cantidad</th>
+                                <th class="chk-col"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @for (item of actaAltaItems; track $index) {
+                            <tr>
+                                <td><strong>{{ item.equipo }}</strong></td>
+                                <td>{{ item.componente }}</td>
+                                <td>{{ item.nro_serie || '-' }}</td>
+                                <td class="num-col">{{ item.cantidad }}</td>
+                                <td class="chk-col">
+                                    <button
+                                        type="button"
+                                        class="btn-action delete"
+                                        (click)="removeActaAltaItem($index)"
+                                        title="Quitar de la lista">
+                                        🗑️
+                                    </button>
+                                </td>
+                            </tr>
+                            } @empty {
+                            <tr>
+                                <td colspan="5" class="empty-msg">
+                                    Agregá los componentes que se darán de alta en esta unidad.
+                                </td>
+                            </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            }
+
+            }
+
+            <div class="modal-actions acta-footer-actions">
+                <span class="selection-counter">
+                    Seleccionados: <strong>{{ actaSelectedItems.length }}</strong> elemento(s)
+                </span>
+                <div class="footer-btn-group">
+                    <button type="button" class="btn-clear" (click)="closeActaModal()">Cancelar</button>
+                    <button
+                        type="button"
+                        class="btn-download"
+                        (click)="goToActaFormStep()"
+                        [disabled]="!actaUnidadId || actaSelectedItems.length === 0">
+                        Continuar al Formulario →
+                    </button>
+                </div>
+            </div>
+        </div>
+        }
+
+        <!-- PASO 2: FORMULARIO DE DATOS DEL ACTA Y VISTA PREVIA -->
+        @if (actaStep === 2) {
+        <form class="acta-body modal-form" (ngSubmit)="confirmAndGenerateActa()">
+            <div class="acta-summary-bar" [class.is-alta]="actaForm.tipo === 'ALTA'">
+                <span>
+                    <strong>ACTA DE {{ actaForm.tipo }}</strong> · Unidad: <strong>{{ actaUnidadObj?.nombre_de_la_unidad }}</strong>
+                </span>
+                <span>{{ actaSelectedItems.length }} elemento(s)</span>
+            </div>
+
+            <div class="acta-form-grid">
+                <div class="form-group">
+                    <label for="actaNroInput">Nº de Acta *</label>
+                    <input
+                        id="actaNroInput"
+                        name="nroActa"
+                        type="text"
+                        [(ngModel)]="actaForm.nroActa"
+                        placeholder="Ej. 001/2026"
+                        required
+                        class="form-control" />
+                </div>
+
+                <div class="form-group">
+                    <label for="actaFechaInput">En Montevideo a los... *</label>
+                    <input
+                        id="actaFechaInput"
+                        name="fechaTexto"
+                        type="text"
+                        [(ngModel)]="actaForm.fechaTexto"
+                        placeholder="Ej. 07 días del mes de diciembre del año 2026"
+                        required
+                        class="form-control" />
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label for="actaCargoBnInput">Cargo en el Bn. "Jura de la Constitución" de Com. Nº 2 *</label>
+                <input
+                    id="actaCargoBnInput"
+                    name="cargoBatallon"
+                    type="text"
+                    [(ngModel)]="actaForm.cargoBatallon"
+                    placeholder="Ej. el Sr. Jefe de Sección Abastecimiento"
+                    required
+                    class="form-control" />
+            </div>
+
+            <div class="acta-intervinientes-box">
+                <label class="section-mini-label">Intervinientes reunidos (espacios separados por coma en el acta)</label>
+                <div class="acta-form-grid">
+                    <div class="form-group">
+                        <label for="interv1">Interviniente 1 *</label>
+                        <input
+                            id="interv1"
+                            name="interviniente1"
+                            type="text"
+                            [(ngModel)]="actaForm.interviniente1"
+                            placeholder="Grado y Nombre / Cargo"
+                            required
+                            class="form-control" />
+                    </div>
+                    <div class="form-group">
+                        <label for="interv2">Interviniente 2 (opcional)</label>
+                        <input
+                            id="interv2"
+                            name="interviniente2"
+                            type="text"
+                            [(ngModel)]="actaForm.interviniente2"
+                            placeholder="Grado y Nombre / Cargo"
+                            class="form-control" />
+                    </div>
+                    <div class="form-group">
+                        <label for="interv3">Interviniente 3 (opcional)</label>
+                        <input
+                            id="interv3"
+                            name="interviniente3"
+                            type="text"
+                            [(ngModel)]="actaForm.interviniente3"
+                            placeholder="Grado y Nombre / Cargo"
+                            class="form-control" />
+                    </div>
+                    <div class="form-group">
+                        <label for="interv4">Interviniente 4 (opcional)</label>
+                        <input
+                            id="interv4"
+                            name="interviniente4"
+                            type="text"
+                            [(ngModel)]="actaForm.interviniente4"
+                            placeholder="Grado y Nombre / Cargo"
+                            class="form-control" />
+                    </div>
+                </div>
+                <div class="form-group" style="margin-top: 10px;">
+                    <label for="interv5">Interviniente 5 (opcional)</label>
+                    <input
+                        id="interv5"
+                        name="interviniente5"
+                        type="text"
+                        [(ngModel)]="actaForm.interviniente5"
+                        placeholder="Grado y Nombre / Cargo"
+                        class="form-control" />
+                </div>
+            </div>
+
+            <div class="acta-form-grid">
+                <div class="form-group">
+                    <label for="actaDestinoCopia">...y la copia (destino) *</label>
+                    <input
+                        id="actaDestinoCopia"
+                        name="destinoCopia"
+                        type="text"
+                        [(ngModel)]="actaForm.destinoCopia"
+                        placeholder="Ej. a la Unidad..."
+                        required
+                        class="form-control" />
+                </div>
+
+                <div class="form-group">
+                    <label for="actaOfComDe">El Of. Com. De... *</label>
+                    <input
+                        id="actaOfComDe"
+                        name="ofComDe"
+                        type="text"
+                        [(ngModel)]="actaForm.ofComDe"
+                        placeholder="Nombre de la Unidad"
+                        required
+                        class="form-control" />
+                </div>
+            </div>
+
+            <!-- Vista previa del texto y tabla del acta -->
+            <div class="acta-preview-box">
+                <div class="preview-title">Vista previa del texto del Acta</div>
+                <p class="preview-paragraph">
+                    <strong>ACTA DE {{ actaForm.tipo }} Nº {{ actaForm.nroActa || '________' }}.-</strong>
+                </p>
+                <p class="preview-paragraph">
+                    En Montevideo a los <u>{{ actaForm.fechaTexto || '____________' }}</u>, reunidos en la Sede del Batallón
+                    "Jura de la Constitución" de Comunicaciones Nº 2,
+                    <u>{{ actaForm.cargoBatallon || '____________' }}</u> del Batallón "Jura de la Constitución" de Comunicaciones Nº 2{{ actaPreviewIntervinientes }},
+                    se procede a labrar el Acta de <strong><em><u>{{ actaForm.tipo }}</u></em></strong> del siguiente material de Comunicaciones:
+                </p>
+                <div class="preview-items-mini">
+                    @for (it of actaSelectedItems; track $index) {
+                    <span class="preview-chip">{{ it.cantidad }}x {{ it.componente }} ({{ it.nro_serie || 'S/N' }})</span>
+                    }
+                </div>
+                <p class="preview-paragraph">
+                    En fé de lo cual se labra y se firma la presente y en el lugar y fecha arriba indicados dejándose constancia de que el original se destinará al Batallón "Jura de la Constitución" de Comunicaciones Nº 2 y la copia <u>{{ actaForm.destinoCopia || '____________' }}</u>.-
+                </p>
+                <p class="preview-paragraph">
+                    El Of. Com. De <u>{{ actaForm.ofComDe || '____________' }}</u>.-
+                </p>
+            </div>
+
+            <div class="acta-db-notice" [class.is-alta]="actaForm.tipo === 'ALTA'">
+                @if (actaForm.tipo === 'BAJA') {
+                ⚠️ Al confirmar, los elementos seleccionados se darán de baja de la unidad en la base de datos (quedando registrados en el historial) y se descargará el PDF del Acta de Baja.
+                } @else {
+                ✅ Al confirmar, los elementos listados se agregarán a la unidad en la base de datos (quedando registrados en el historial) y se descargará el PDF del Acta de Alta.
+                }
+            </div>
+
+            <div class="modal-actions acta-footer-actions">
+                <button type="button" class="btn-clear" (click)="actaStep = 1" [disabled]="savingActa">
+                    ← Volver a Selección
+                </button>
+                <button type="submit" class="btn-download" [disabled]="savingActa">
+                    {{ savingActa ? 'Procesando y generando PDF...' : '📄 Confirmar y Generar Acta PDF' }}
+                </button>
+            </div>
+        </form>
+        }
+    </div>
+</div>
+}

@@ -115,6 +115,30 @@ export const routes: Routes = [
         data: { sala: 'SALA V Infca.' }
     },
     {
+        path: 'mantenimiento/informe-tecnico/nuevo',
+        loadComponent: () =>
+            import('./features/mantenimiento/informe-tecnico-form/informe-tecnico-form.component').then(m => m.InformeTecnicoFormComponent),
+        canActivate: [authGuard]
+    },
+    {
+        path: 'mantenimiento/informe-tecnico/:id',
+        loadComponent: () =>
+            import('./features/mantenimiento/informe-tecnico-form/informe-tecnico-form.component').then(m => m.InformeTecnicoFormComponent),
+        canActivate: [authGuard]
+    },
+    {
+        path: 'mantenimiento/presupuesto/nuevo',
+        loadComponent: () =>
+            import('./features/mantenimiento/presupuesto-form/presupuesto-form.component').then(m => m.PresupuestoFormComponent),
+        canActivate: [authGuard]
+    },
+    {
+        path: 'mantenimiento/presupuesto/:id',
+        loadComponent: () =>
+            import('./features/mantenimiento/presupuesto-form/presupuesto-form.component').then(m => m.PresupuestoFormComponent),
+        canActivate: [authGuard]
+    },
+    {
         path: 'repuestos',
         loadComponent: () =>
             import('./features/repuestos/repuestos.component').then(m => m.RepuestosComponent),

@@ -1500,5 +1500,74 @@ textarea.styled-input {
     }
 }
 
+.btn-nuevo-informe {
+    background: rgba(245, 197, 24, 0.16) !important;
+    border-color: rgba(245, 197, 24, 0.45) !important;
+    color: #f5c518 !important;
+    font-weight: 600 !important;
+
+    &:hover {
+        background: rgba(245, 197, 24, 0.28) !important;
+        border-color: #f5c518 !important;
+        box-shadow: 0 4px 12px rgba(245, 197, 24, 0.2);
+    }
+}
+
+.btn-nuevo-presupuesto {
+    background: rgba(16, 185, 129, 0.18) !important;
+    border-color: rgba(52, 211, 153, 0.48) !important;
+    color: #6ee7b7 !important;
+    font-weight: 600 !important;
+
+    &:hover {
+        background: rgba(16, 185, 129, 0.3) !important;
+        border-color: #34d399 !important;
+        box-shadow: 0 4px 12px rgba(16, 185, 129, 0.22);
+    }
+}
+
+.badge-informe-link {
+    background: rgba(56, 189, 248, 0.16);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    color: #7dd3fc;
+    border-radius: 20px;
+    padding: 4px 10px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+
+    &:hover {
+        background: rgba(56, 189, 248, 0.3);
+        color: #fff;
+    }
+}
+
+.badge-independiente {
+    display: inline-block;
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-size: 0.78rem;
+    color: rgba(255, 255, 255, 0.7);
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.presupuesto-total-cell {
+    color: #f5c518;
+    white-space: nowrap;
+}
+
+.informe-objetivo-cell {
+    max-width: 340px;
+    white-space: normal;
+    line-height: 1.4;
+}
+
+.btn-action.pdf:hover {
+    background: rgba(56, 189, 248, 0.25);
+    border-color: #38bdf8;
+}
+
 
 

@@ -5,9 +5,13 @@ import { Router, RouterLink, ActivatedRoute } from '@angular/router';
 import { AuthService } from '../../../../core/services/auth.service';
 import { DataService } from '../../../../core/services/data.service';
 import { MantenimientoService } from '../../../../core/services/mantenimiento.service';
+import { InformesTecnicosService } from '../../../../core/services/informes-tecnicos.service';
+import { PresupuestosService } from '../../../../core/services/presupuestos.service';
 import { RepuestosService } from '../../../../core/services/repuestos.service';
 import { PdfService } from '../../../../core/services/pdf.service';
 import { Mantenimiento } from '../../../../core/models/mantenimiento.model';
+import { InformeTecnico } from '../../../../core/models/informe-tecnico.model';
+import { Presupuesto } from '../../../../core/models/presupuesto.model';
 import { Repuesto } from '../../../../core/models/repuesto.model';
 import { UserProfile } from '../../../../core/models/user.model';
 import { Unidad } from '../../../../core/models/data.model';
@@ -32,12 +36,22 @@ export class SalaGestionComponent implements OnInit {
     searchUnidadSuggestions: Unidad[] = [];
     showSearchUnidadSuggestions = false;
     unidades: Unidad[] = [];
-    activeFilter: 'activos' | 'inactivos' = 'activos';
+    activeFilter: 'activos' | 'inactivos' | 'informes' | 'presupuestos' = 'activos';
     selectedMantenimientos: Set<number> = new Set();
     currentPage = 1;
     pageSize = 6;
     now: Date = new Date();
     salaName = '';
+
+    // Informes Técnicos independientes de la sala
+    informesTecnicos: InformeTecnico[] = [];
+    loadingInformes = false;
+    searchInformeText = '';
+
+    // Presupuestos de la sala (independientes y vinculados a informes)
+    presupuestos: Presupuesto[] = [];
+    loadingPresupuestos = false;
+    searchPresupuestoText = '';
     
     // Modal state
     showModal = false;
@@ -71,6 +85,8 @@ export class SalaGestionComponent implements OnInit {
     constructor(
         public auth: AuthService,
         private mantenimientoService: MantenimientoService,
+        private informesTecnicosService: InformesTecnicosService,
+        private presupuestosService: PresupuestosService,
         private dataService: DataService,
         private repuestosService: RepuestosService,
         private pdfService: PdfService,
@@ -80,9 +96,15 @@ export class SalaGestionComponent implements OnInit {
 
     ngOnInit(): void {
         this.salaName = this.route.snapshot.data['sala'] || 'SALA I';
+        const tabParam = this.route.snapshot.queryParamMap.get('tab');
+        if (tabParam === 'informes' || tabParam === 'presupuestos') {
+            this.activeFilter = tabParam;
+        }
         this.loadProfileAndCheckAccess();
         this.loadData();
         this.loadUnidades();
+        this.loadInformesTecnicos();
+        this.loadPresupuestos();
     }
 
     loadProfileAndCheckAccess(): void {
@@ -309,12 +331,218 @@ export class SalaGestionComponent implements OnInit {
         this.currentPage = 1;
     }
 
-    applyFilter(filter?: 'activos' | 'inactivos'): void {
+    applyFilter(filter?: 'activos' | 'inactivos' | 'informes' | 'presupuestos'): void {
         if (filter) {
             this.activeFilter = filter;
             this.currentPage = 1;
             this.selectedMantenimientos.clear();
+            if (filter === 'informes') {
+                this.loadInformesTecnicos();
+            } else if (filter === 'presupuestos') {
+                this.loadPresupuestos();
+            }
         }
+    }
+
+    // ── Informes Técnicos independientes ───────────────────────────────────
+
+    loadInformesTecnicos(): void {
+        if (!this.salaName) return;
+        this.loadingInformes = true;
+        this.informesTecnicosService.getBySala(this.salaName).subscribe({
+            next: (data) => {
+                this.informesTecnicos = Array.isArray(data) ? data : [];
+                this.loadingInformes = false;
+            },
+            error: (err) => {
+                console.error('Error al cargar informes técnicos:', err);
+                this.loadingInformes = false;
+            }
+        });
+    }
+
+    get filteredInformesTecnicos(): InformeTecnico[] {
+        const search = (this.searchInformeText || '').trim().toLowerCase();
+        if (!search) return this.informesTecnicos;
+
+        return this.informesTecnicos.filter(inf =>
+            (inf.objetivo?.toLowerCase().includes(search) || false) ||
+            (inf.tecnico_responsable?.toLowerCase().includes(search) || false) ||
+            (this.getInformeUnidadLabel(inf).toLowerCase().includes(search)) ||
+            (inf.fecha?.toLowerCase().includes(search) || false) ||
+            String(inf.id_informe || '').includes(search)
+        );
+    }
+
+    getInformeUnidadLabel(inf: InformeTecnico): string {
+        if (inf.unidad && inf.nombre_de_la_unidad) {
+            return `${inf.unidad} - ${inf.nombre_de_la_unidad}`;
+        }
+        if (inf.nombre_de_la_unidad) return inf.nombre_de_la_unidad;
+        if (inf.unidad_texto) return inf.unidad_texto;
+        if (inf.unidad) return inf.unidad;
+        if (inf.id_unidad != null && Number(inf.id_unidad) > 0) {
+            const found = this.unidades.find(u => Number(u.codigo_unidad) === Number(inf.id_unidad));
+            if (found) {
+                return found.unidad ? `${found.unidad} - ${found.nombre_de_la_unidad}` : found.nombre_de_la_unidad;
+            }
+            return `Unidad #${inf.id_unidad}`;
+        }
+        return 'Sin unidad';
+    }
+
+    goToNuevoInformeTecnico(): void {
+        const cleanUrl = this.router.url.split('?')[0];
+        this.router.navigate(['/mantenimiento/informe-tecnico/nuevo'], {
+            queryParams: { sala: this.salaName, returnUrl: cleanUrl }
+        });
+    }
+
+    goToEditarInformeTecnico(inf: InformeTecnico): void {
+        if (!inf.id_informe) return;
+        const cleanUrl = this.router.url.split('?')[0];
+        this.router.navigate(['/mantenimiento/informe-tecnico', inf.id_informe], {
+            queryParams: { sala: this.salaName, returnUrl: cleanUrl }
+        });
+    }
+
+    downloadInformeTecnicoPdf(inf: InformeTecnico): void {
+        const foundUnidad = inf.id_unidad != null && Number(inf.id_unidad) > 0
+            ? this.unidades.find(u => Number(u.codigo_unidad) === Number(inf.id_unidad))
+            : undefined;
+        this.pdfService.generateInformeTecnicoIndependientePDF({
+            ...inf,
+            unidad: inf.unidad || foundUnidad?.unidad || '',
+            nombre_de_la_unidad: inf.nombre_de_la_unidad || inf.unidad_texto || foundUnidad?.nombre_de_la_unidad || ''
+        });
+    }
+
+    deleteInformeTecnico(inf: InformeTecnico): void {
+        if (!inf.id_informe) return;
+        if (!confirm(`¿Estás seguro de eliminar el Informe Técnico #${inf.id_informe} ("${inf.objetivo}")?`)) {
+            return;
+        }
+        this.informesTecnicosService.delete(inf.id_informe).subscribe({
+            next: () => {
+                this.loadInformesTecnicos();
+            },
+            error: (err) => {
+                alert('Error al eliminar el informe técnico: ' + (err?.error?.message || 'Error de servidor'));
+            }
+        });
+    }
+
+    // ── Presupuestos de la Sala (independientes y vinculados) ──────────────
+
+    loadPresupuestos(): void {
+        if (!this.salaName) return;
+        this.loadingPresupuestos = true;
+        this.presupuestosService.getBySala(this.salaName).subscribe({
+            next: (data) => {
+                this.presupuestos = Array.isArray(data) ? data : [];
+                this.loadingPresupuestos = false;
+            },
+            error: (err) => {
+                console.error('Error al cargar presupuestos:', err);
+                this.loadingPresupuestos = false;
+            }
+        });
+    }
+
+    get filteredPresupuestos(): Presupuesto[] {
+        const search = (this.searchPresupuestoText || '').trim().toLowerCase();
+        if (!search) return this.presupuestos;
+
+        return this.presupuestos.filter(p =>
+            (p.tecnico_responsable?.toLowerCase().includes(search) || false) ||
+            (p.descripcion?.toLowerCase().includes(search) || false) ||
+            (this.getPresupuestoUnidadLabel(p).toLowerCase().includes(search)) ||
+            (p.fecha?.toLowerCase().includes(search) || false) ||
+            (p.moneda?.toLowerCase().includes(search) || false) ||
+            String(p.id_presupuesto || '').includes(search) ||
+            String(p.id_informe || '').includes(search)
+        );
+    }
+
+    getPresupuestoUnidadLabel(p: Presupuesto): string {
+        if (p.unidad && p.nombre_de_la_unidad) {
+            return `${p.unidad} - ${p.nombre_de_la_unidad}`;
+        }
+        if (p.nombre_de_la_unidad) return p.nombre_de_la_unidad;
+        if (p.unidad_texto) return p.unidad_texto;
+        if (p.unidad) return p.unidad;
+        if (p.id_unidad != null && Number(p.id_unidad) > 0) {
+            const found = this.unidades.find(u => Number(u.codigo_unidad) === Number(p.id_unidad));
+            if (found) {
+                return found.unidad ? `${found.unidad} - ${found.nombre_de_la_unidad}` : found.nombre_de_la_unidad;
+            }
+            return `Unidad #${p.id_unidad}`;
+        }
+        return 'Sin unidad';
+    }
+
+    formatPresupuestoTotal(p: Presupuesto): string {
+        const val = Number(p.total || 0).toLocaleString('es-UY', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2
+        });
+        return `${p.moneda || '$U'} ${val}`;
+    }
+
+    goToNuevoPresupuesto(): void {
+        const cleanUrl = this.router.url.split('?')[0];
+        this.router.navigate(['/mantenimiento/presupuesto/nuevo'], {
+            queryParams: { sala: this.salaName, returnUrl: cleanUrl }
+        });
+    }
+
+    goToEditarPresupuesto(p: Presupuesto): void {
+        if (!p.id_presupuesto) return;
+        const cleanUrl = this.router.url.split('?')[0];
+        this.router.navigate(['/mantenimiento/presupuesto', p.id_presupuesto], {
+            queryParams: { sala: this.salaName, returnUrl: cleanUrl }
+        });
+    }
+
+    goToInformeDesdePresupuesto(idInforme: number): void {
+        const cleanUrl = this.router.url.split('?')[0];
+        this.router.navigate(['/mantenimiento/informe-tecnico', idInforme], {
+            queryParams: { sala: this.salaName, returnUrl: cleanUrl }
+        });
+    }
+
+    downloadPresupuestoIndependientePdf(p: Presupuesto): void {
+        if (!p.id_presupuesto) return;
+        this.presupuestosService.getById(p.id_presupuesto).subscribe({
+            next: (fullPresupuesto) => {
+                const foundUnidad = fullPresupuesto.id_unidad != null && Number(fullPresupuesto.id_unidad) > 0
+                    ? this.unidades.find(u => Number(u.codigo_unidad) === Number(fullPresupuesto.id_unidad))
+                    : undefined;
+                this.pdfService.generatePresupuestoIndependientePDF({
+                    ...fullPresupuesto,
+                    unidad: fullPresupuesto.unidad || foundUnidad?.unidad || '',
+                    nombre_de_la_unidad: fullPresupuesto.nombre_de_la_unidad || fullPresupuesto.unidad_texto || foundUnidad?.nombre_de_la_unidad || ''
+                });
+            },
+            error: () => {
+                alert('Error al cargar el detalle del presupuesto para imprimir.');
+            }
+        });
+    }
+
+    deletePresupuesto(p: Presupuesto): void {
+        if (!p.id_presupuesto) return;
+        if (!confirm(`¿Estás seguro de eliminar el Presupuesto #${p.id_presupuesto}?`)) {
+            return;
+        }
+        this.presupuestosService.delete(p.id_presupuesto).subscribe({
+            next: () => {
+                this.loadPresupuestos();
+            },
+            error: (err) => {
+                alert('Error al eliminar el presupuesto: ' + (err?.error?.message || 'Error de servidor'));
+            }
+        });
     }
 
     get totalPages(): number {
