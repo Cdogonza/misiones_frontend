@@ -1460,3 +1460,21 @@ $glass-border: rgba(255, 255, 255, 0.15);
         }
     }
 }
+
+.btn-tool.btn-revista {
+    background: rgba(56, 189, 248, 0.16);
+    border-color: rgba(56, 189, 248, 0.45);
+    color: #7dd3fc;
+    font-weight: 600;
+
+    &:hover:not(:disabled) {
+        background: rgba(56, 189, 248, 0.28);
+        border-color: #38bdf8;
+        box-shadow: 0 4px 12px rgba(56, 189, 248, 0.22);
+    }
+
+    &:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+    }
+}

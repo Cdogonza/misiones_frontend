@@ -1,7 +1,7 @@
 import { Injectable } from '@angular/core';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { Unidad } from '../models/data.model';
+import { EquipoRevista, RevistaComponenteItem, Unidad } from '../models/data.model';
 import { ActaFormData, ActaMaterialItem, Inspeccion } from '../models/inspeccion.model';
 import { InformeTecnico } from '../models/informe-tecnico.model';
 import { Presupuesto } from '../models/presupuesto.model';
@@ -1537,6 +1537,189 @@ export class PdfService {
     const safeUnit = (presupuesto.unidad || presupuesto.nombre_de_la_unidad || presupuesto.unidad_texto || 'Unidad')
       .replace(/[^a-zA-Z0-9_-]+/g, '_');
     doc.save(`Presupuesto_${idPart}${safeUnit}_${fechaStr}.pdf`);
+  }
+
+  private parseRevistaComponentes(raw: RevistaComponenteItem[] | string | null | undefined): RevistaComponenteItem[] {
+    if (Array.isArray(raw)) {
+      return raw.map(c => ({
+        codigo_componente: c.codigo_componente,
+        componente: c.componente || 'Sin nombre',
+        serie: c.serie || 'S/N',
+        lugar: c.lugar || '-',
+        total: Number(c.total ?? 0)
+      }));
+    }
+
+    if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      if (!trimmed || trimmed.toLowerCase() === 'sin componentes') {
+        return [];
+      }
+      return trimmed
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .filter(Boolean)
+        .map(line => {
+          const matchWithLugar = line.match(/^componente:\s*(.*?),\s*serie:\s*(.*?),\s*lugar:\s*(.*?),\s*total:\s*(.*)$/i);
+          if (matchWithLugar) {
+            return {
+              componente: matchWithLugar[1].trim() || 'Sin nombre',
+              serie: matchWithLugar[2].trim() || 'S/N',
+              lugar: matchWithLugar[3].trim() || '-',
+              total: Number(matchWithLugar[4].trim()) || 0
+            };
+          }
+          const match = line.match(/^componente:\s*(.*?),\s*serie:\s*(.*?),\s*total:\s*(.*)$/i);
+          if (match) {
+            return {
+              componente: match[1].trim() || 'Sin nombre',
+              serie: match[2].trim() || 'S/N',
+              lugar: '-',
+              total: Number(match[3].trim()) || 0
+            };
+          }
+          return { componente: line, serie: 'S/N', lugar: '-', total: 0 };
+        });
+    }
+
+    return [];
+  }
+
+  generateDepositoRevistaPDF(equipos: EquipoRevista[]): void {
+    const doc = new jsPDF();
+    const pageWidth = doc.internal.pageSize.width;
+    const pageHeight = doc.internal.pageSize.height;
+    const marginX = 12;
+
+    const fechaStr = this.formatDate(new Date());
+    const startY = this.addInstitutionalHeader(doc, 'REVISTA DE DEPÓSITO');
+
+    doc.setFontSize(9);
+    doc.setTextColor(100);
+    doc.setFont('helvetica', 'normal');
+    doc.text(`Fecha de Revista: ${fechaStr}`, pageWidth - marginX, 10, { align: 'right' });
+
+    doc.setFontSize(10);
+    doc.setTextColor(60);
+    doc.text('Lista de Chequeo General de Equipos y Componentes', pageWidth / 2, startY + 4, { align: 'center' });
+
+    const sortedEquipos = [...(equipos || [])].sort((a, b) =>
+      (a.equipo || '').localeCompare(b.equipo || '')
+    );
+
+    if (sortedEquipos.length === 0) {
+      doc.setFontSize(11);
+      doc.setTextColor(120);
+      doc.text('No se encontraron equipos registrados en el depósito.', pageWidth / 2, startY + 22, { align: 'center' });
+    } else {
+      const tableBody: any[] = [];
+      const MAX_CHUNK = 22; // Evita que un rowSpan demasiado alto exceda el alto de una página
+
+      for (const eq of sortedEquipos) {
+        const equipoName = (eq.equipo || `Equipo #${eq.codigo_equipo}`).trim();
+        const comps = this.parseRevistaComponentes(eq.componentes);
+
+        if (comps.length === 0) {
+          tableBody.push([
+            {
+              content: equipoName,
+              styles: { valign: 'middle', fontStyle: 'bold', fillColor: [242, 245, 252] }
+            },
+            { content: 'Sin componentes', styles: { fontStyle: 'italic', textColor: [120, 120, 120] } },
+            '-',
+            '-',
+            '0',
+            ''
+          ]);
+        } else {
+          for (let offset = 0; offset < comps.length; offset += MAX_CHUNK) {
+            const chunk = comps.slice(offset, offset + MAX_CHUNK);
+            const label = offset === 0 ? equipoName : `${equipoName} (cont.)`;
+
+            chunk.forEach((comp, idx) => {
+              if (idx === 0) {
+                tableBody.push([
+                  {
+                    content: label,
+                    rowSpan: chunk.length,
+                    styles: { valign: 'middle', fontStyle: 'bold', fillColor: [242, 245, 252] }
+                  },
+                  comp.componente || 'Sin nombre',
+                  comp.serie || 'S/N',
+                  comp.lugar || '-',
+                  String(comp.total ?? 0),
+                  ''
+                ]);
+              } else {
+                tableBody.push([
+                  comp.componente || 'Sin nombre',
+                  comp.serie || 'S/N',
+                  comp.lugar || '-',
+                  String(comp.total ?? 0),
+                  ''
+                ]);
+              }
+            });
+          }
+        }
+      }
+
+      autoTable(doc, {
+        startY: startY + 10,
+        head: [['Equipo', 'Componente', 'Nro. Serie', 'Lugar', 'Total', 'Rev.']],
+        body: tableBody,
+        theme: 'grid',
+        headStyles: { fillColor: [26, 58, 143], textColor: [255, 255, 255], fontStyle: 'bold' },
+        styles: {
+          fontSize: 8,
+          cellPadding: 2.5,
+          valign: 'middle',
+          lineColor: [180, 185, 195],
+          lineWidth: 0.2
+        },
+        columnStyles: {
+          0: { cellWidth: 40 },
+          1: { cellWidth: 54 },
+          2: { cellWidth: 32 },
+          3: { cellWidth: 34 },
+          4: { cellWidth: 14, halign: 'center' },
+          5: { cellWidth: 12, halign: 'center' }
+        },
+        margin: { top: 18, bottom: 18, left: marginX, right: marginX },
+        pageBreak: 'auto'
+      });
+
+      // Bloque de firmas al final de la revista
+      let currentY = (doc as any).lastAutoTable.finalY + 16;
+      if (currentY + 26 > pageHeight - 14) {
+        doc.addPage();
+        currentY = 30;
+      }
+      const sigY = Math.max(currentY + 10, pageHeight - 36);
+      doc.setDrawColor(0);
+      doc.setLineWidth(0.3);
+      doc.setFontSize(9.5);
+      doc.setTextColor(0);
+      doc.setFont('helvetica', 'normal');
+
+      doc.line(28, sigY, 84, sigY);
+      doc.text('Responsable de Depósito', 56, sigY + 5, { align: 'center' });
+
+      doc.line(126, sigY, 182, sigY);
+      doc.text('Control de Revista', 154, sigY + 5, { align: 'center' });
+    }
+
+    // Numeración de páginas
+    const totalPages = doc.getNumberOfPages();
+    for (let i = 1; i <= totalPages; i++) {
+      doc.setPage(i);
+      doc.setFontSize(8);
+      doc.setTextColor(130);
+      doc.setFont('helvetica', 'normal');
+      doc.text(`Página ${i} de ${totalPages}`, pageWidth / 2, pageHeight - 8, { align: 'center' });
+    }
+
+    doc.save(`Revista_Deposito_${fechaStr}.pdf`);
   }
 
   generateLoanedByUnitPDF(groupedData: any[]): void {

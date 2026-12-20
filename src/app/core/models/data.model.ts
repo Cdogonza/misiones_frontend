@@ -49,3 +49,17 @@ export interface CartItem {
     serie?: string;
     cantidad: number;
 }
+
+export interface RevistaComponenteItem {
+    codigo_componente?: number;
+    componente: string;
+    serie?: string | null;
+    lugar?: string | null;
+    total: number;
+}
+
+export interface EquipoRevista {
+    codigo_equipo: number;
+    equipo: string;
+    componentes: RevistaComponenteItem[] | string;
+}

@@ -6,6 +6,7 @@ import { AuthService } from '../../core/services/auth.service';
 import { DataService } from '../../core/services/data.service';
 import { CartService } from '../../core/services/cart.service';
 import { OrderEditService } from '../../core/services/order-edit.service';
+import { PdfService } from '../../core/services/pdf.service';
 import { UserProfile } from '../../core/models/user.model';
 import { Componente, Unidad, CartItem, Equipo } from '../../core/models/data.model';
 
@@ -19,6 +20,7 @@ import { Componente, Unidad, CartItem, Equipo } from '../../core/models/data.mod
 export class DepositoComponent implements OnInit {
   profile: UserProfile = { idusuario: 0, username: '', email: '' };
   loading = false;
+  loadingRevista = false;
   
   // Datos
   components: Componente[] = [];
@@ -60,6 +62,7 @@ export class DepositoComponent implements OnInit {
     public dataService: DataService,
     public cartService: CartService,
     public orderEditService: OrderEditService,
+    private pdfService: PdfService,
     private router: Router,
     private route: ActivatedRoute
   ) {}
@@ -566,6 +569,21 @@ export class DepositoComponent implements OnInit {
       error: (err) => {
         this.loading = false;
         alert('Error al eliminar: ' + (err.error?.message || 'Error de servidor'));
+      }
+    });
+  }
+
+  onDescargarRevista(): void {
+    if (this.loadingRevista) return;
+    this.loadingRevista = true;
+    this.dataService.getRevistaDeposito().subscribe({
+      next: (data) => {
+        this.loadingRevista = false;
+        this.pdfService.generateDepositoRevistaPDF(data || []);
+      },
+      error: (err) => {
+        this.loadingRevista = false;
+        alert('Error al generar la Revista de Depósito: ' + (err?.error?.message || 'Error de servidor'));
       }
     });
   }

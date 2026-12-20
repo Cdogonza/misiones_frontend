@@ -92,6 +92,9 @@
                     <button class="btn-tool" (click)="onVerTodos()">
                         <span class="icon">👁️</span> Ver todos
                     </button>
+                    <button class="btn-tool btn-revista" (click)="onDescargarRevista()" [disabled]="loadingRevista" title="Descargar lista de chequeo en PDF">
+                        <span class="icon">📋</span> {{ loadingRevista ? 'Generando...' : 'Revista' }}
+                    </button>
                      @if (auth.isAdmin() || auth.isJefatura()) {
                         @if (activeView === 'componentes') {
                         <button class="btn-tool btn-new" (click)="onNuevo()">

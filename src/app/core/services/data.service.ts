@@ -2,7 +2,7 @@ import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable, BehaviorSubject } from 'rxjs';
 import { map, tap } from 'rxjs/operators';
-import { Equipo, Componente, Unidad, UnidadAgrupada } from '../models/data.model';
+import { Equipo, Componente, Unidad, UnidadAgrupada, EquipoRevista } from '../models/data.model';
 import { environment } from '../../../environments/environment';
 
 @Injectable({
@@ -32,6 +32,9 @@ export class DataService {
     // EQUIPOS
     getEquipos(): Observable<Equipo[]> {
         return this.http.get<Equipo[]>(this.EQUIPOS_API);
+    }
+    getRevistaDeposito(): Observable<EquipoRevista[]> {
+        return this.http.get<EquipoRevista[]>(`${this.EQUIPOS_API}/revista`);
     }
     getEquipoById(id: number): Observable<Equipo> {
         return this.http.get<Equipo>(`${this.EQUIPOS_API}/${id}`);
